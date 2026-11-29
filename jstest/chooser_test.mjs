@@ -1,8 +1,9 @@
 // chooser.js — the vote form's option rows: one label and/or one image
-// per row, the image uploaded on drop/pick (the server resizes + stores
-// it), the multi-file target planning, the drag/button reordering, the
-// submit gate (every row needs a label, an image, or both), the mode
-// checkbox interlock, and the character counters.
+// per row, the per-slot single-image upload on pick/drop (the server
+// resizes + stores it), the multi-image zone below the rows (one new
+// option row per image), the drag/button reordering, the submit gate
+// (every row needs a label, an image, or both), the mode checkbox
+// interlock, and the character counters.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { boot, settled, click } from "./harness.mjs";
@@ -25,7 +26,7 @@ function choiceRow(i, { text = "", img = null, id = "" } = {}) {
 	return `<div class="choice-row">
 <span class="choice-grip" aria-hidden="true"></span>
 <label class="${cls}" title="Upload image">
-<input type="file" class="choice-file" accept="image/jpeg,image/png" multiple hidden>${filled}
+<input type="file" class="choice-file" accept="image/jpeg,image/png" hidden>${filled}
 <button type="button" class="choice-slot-x" title="Remove image" aria-label="Remove image">&times;</button>
 </label>
 <input type="text" name="choice${i}" value="${text}" maxlength="100"${img ? "" : " required"}>
@@ -64,6 +65,13 @@ ${rows.map((r, i) => choiceRow(i, r)).join("\n")}
 <p class="form-note upload-err" id="upload-err" hidden></p>
 <button type="button" class="btn-secondary" id="add-choice">Add option</button>
 <span class="choice-count" id="choice-count"></span>
+<label class="image-zone" id="image-zone" tabindex="0">
+<input type="file" id="image-zone-file" accept="image/jpeg,image/png" multiple hidden>
+<span class="image-zone-icon" aria-hidden="true"></span>
+<span class="image-zone-text"><span>Add image options</span>
+<span class="image-zone-hint">each photo becomes a new option</span>
+</span>
+</label>
 </fieldset>
 <input type="submit" value="Create">
 </form>`;
@@ -91,19 +99,24 @@ function makeFile(w, name, type, size = 1024) {
 	return new w.File([buf], name, { type });
 }
 
-// uploadFetch stubs /vote-img: records the request count, answers one
-// result per file (ids from results, a falsy entry yields an error
-// result). The request body (a jsdom FormData) is not inspected — the
-// slot fills below prove what was sent.
+// uploadFetch stubs /vote-img: records the requests + bodies, answers
+// each request with as many results as files it carries, in order (the
+// queue is sliced per request, so separate single-file uploads get
+// separate ids). A falsy entry yields an error result.
 function uploadFetch(results) {
-	const fn = async function (url) {
+	const queue = results.slice();
+	const fn = async function (url, init) {
 		fn.calls.push(url);
+		if (init && init.body) fn.bodies.push(init.body);
 		if (url === "/vote-img") {
-			return { ok: true, json: async () => results };
+			const n = init.body.getAll("files").length;
+			const out = queue.splice(0, n);
+			return { ok: true, json: async () => out };
 		}
 		return { ok: false, json: async () => ({}) };
 	};
 	fn.calls = [];
+	fn.bodies = [];
 	return fn;
 }
 
@@ -136,7 +149,7 @@ test("an uploaded image lifts the gate and drops the label's required flag", asy
 	const w = await page({ rows: [{ text: "" }] }, uploadFetch([{ id: "img-aaaa1111", w: 8, h: 8 }]));
 	const row = rows(w)[0];
 	assert.ok(text(row).required);
-	dropFiles(w, row, [makeFile(w, "a.png", "image/png")]);
+	dropFiles(w, slot(row), [makeFile(w, "a.png", "image/png")]);
 	await new Promise((res) => w.setTimeout(res, 0));
 	assert.ok(slot(row).classList.contains("filled"));
 	assert.ok(!slot(row).classList.contains("uploading"));
@@ -207,29 +220,108 @@ test("entering the last field adds a row and focuses it", async (t) => {
 	assert.equal(w.document.activeElement, text(rows(w)[1]));
 });
 
-test("a multi-file drop fills the dropped row first, then new rows", async (t) => {
+test("a drop onto a slot fills it; a second drop replaces the image", async (t) => {
 	const w = await page({ rows: [{ text: "" }] }, uploadFetch([
 		{ id: "img-one111111", w: 4, h: 4 },
 		{ id: "img-two222222", w: 4, h: 4 },
 	]));
 	const row = rows(w)[0];
-	dropFiles(w, row, [makeFile(w, "1.png", "image/png"), makeFile(w, "2.png", "image/png")]);
+	dropFiles(w, slot(row), [makeFile(w, "1.png", "image/png")]);
+	await new Promise((res) => w.setTimeout(res, 0));
+	assert.equal(rows(w).length, 1); // one file, no new rows
+	assert.equal(slot(row).querySelector('input[type="hidden"]').value, "img-one111111");
+	// a drop onto the filled slot replaces the image (never a new row)
+	dropFiles(w, slot(row), [makeFile(w, "2.png", "image/png")]);
+	await new Promise((res) => w.setTimeout(res, 0));
+	assert.equal(rows(w).length, 1);
+	assert.equal(slot(row).querySelector('input[type="hidden"]').value, "img-two222222");
+});
+
+test("a multi-file drop on the zone appends a new row per image", async (t) => {
+	const w = await page({ rows: [{ text: "A" }] }, uploadFetch([
+		{ id: "img-one111111", w: 4, h: 4 },
+		{ id: "img-two222222", w: 4, h: 4 },
+	]));
+	dropFiles(w, w.document.getElementById("image-zone"), [
+		makeFile(w, "1.png", "image/png"),
+		makeFile(w, "2.png", "image/png"),
+	]);
 	await new Promise((res) => w.setTimeout(res, 0));
 	const r = rows(w);
-	assert.equal(r.length, 2); // the second file opened a new row
+	assert.equal(r.length, 3); // one row per photo, after the last one
+	assert.equal(text(r[0]).value, "A"); // the existing row is untouched
+	assert.equal(slot(r[1]).querySelector('input[type="hidden"]').value, "img-one111111");
+	assert.equal(slot(r[2]).querySelector('input[type="hidden"]').value, "img-two222222");
+	// the hidden image fields carry their reindexed row positions
+	assert.ok(r[1].querySelector('input[name="choiceIMG1"]'));
+	assert.ok(r[2].querySelector('input[name="choiceIMG2"]'));
+	assert.ok(!submit(w).disabled);
+});
+
+test("a zone drop subsumes the trailing empty starter row", async (t) => {
+	const w = await page({ rows: [{ text: "" }] }, uploadFetch([
+		{ id: "img-one111111", w: 4, h: 4 },
+		{ id: "img-two222222", w: 4, h: 4 },
+	]));
+	dropFiles(w, w.document.getElementById("image-zone"), [
+		makeFile(w, "1.png", "image/png"),
+		makeFile(w, "2.png", "image/png"),
+	]);
+	await new Promise((res) => w.setTimeout(res, 0));
+	const r = rows(w);
+	assert.equal(r.length, 2); // the empty starter row is gone
 	assert.equal(slot(r[0]).querySelector('input[type="hidden"]').value, "img-one111111");
 	assert.equal(slot(r[1]).querySelector('input[type="hidden"]').value, "img-two222222");
-	// the hidden image fields carry their reindexed row positions
+	// the photo rows carry the reindexed hidden image fields
 	assert.ok(r[0].querySelector('input[name="choiceIMG0"]'));
 	assert.ok(r[1].querySelector('input[name="choiceIMG1"]'));
 	assert.ok(!submit(w).disabled);
+});
+
+test("a zone drop keeps an empty row that is not at the tail", async (t) => {
+	const w = await page({ rows: [{ text: "" }, { text: "B" }] }, uploadFetch([
+		{ id: "img-one111111", w: 4, h: 4 },
+	]));
+	dropFiles(w, w.document.getElementById("image-zone"), [makeFile(w, "1.png", "image/png")]);
+	await new Promise((res) => w.setTimeout(res, 0));
+	const r = rows(w);
+	assert.equal(r.length, 3); // the tail was labeled, nothing is dropped
+	assert.equal(text(r[0]).value, "");
+	assert.equal(text(r[1]).value, "B");
+	assert.equal(slot(r[2]).querySelector('input[type="hidden"]').value, "img-one111111");
+});
+
+test("the zone picker's change event appends a row per image", async (t) => {
+	const fetchStub = uploadFetch([
+		{ id: "img-pick9999", w: 2, h: 2 },
+		{ id: "img-pick8888", w: 2, h: 2 },
+	]);
+	const w = await page({ rows: [{ text: "A" }] }, fetchStub);
+	const inp = w.document.getElementById("image-zone-file");
+	// a live FileList, like the browser's: the list the handler reads
+	// reflects the input, so the handler's own clear empties it too.
+	// The snapshot must be taken before the clear, or nothing uploads.
+	const live = [makeFile(w, "a.png", "image/png"), makeFile(w, "b.png", "image/png")];
+	Object.defineProperty(inp, "files", { get: () => live, configurable: true });
+	Object.defineProperty(inp, "value", {
+		get: () => "",
+		set(v) { if (v === "") live.length = 0; },
+		configurable: true,
+	});
+	inp.dispatchEvent(new w.Event("change", { bubbles: true }));
+	await new Promise((res) => w.setTimeout(res, 0));
+	assert.equal(fetchStub.calls.length, 1);
+	const r = rows(w);
+	assert.equal(r.length, 3);
+	assert.equal(slot(r[1]).querySelector('input[type="hidden"]').value, "img-pick9999");
+	assert.equal(slot(r[2]).querySelector('input[type="hidden"]').value, "img-pick8888");
 });
 
 test("an oversize file is rejected before any request", async (t) => {
 	const fetchStub = uploadFetch([]);
 	const w = await page({ rows: [{ text: "" }] }, fetchStub);
 	const big = new w.File([new ArrayBuffer(11 * 1024 * 1024)], "big.png", { type: "image/png" });
-	dropFiles(w, rows(w)[0], [big]);
+	dropFiles(w, slot(rows(w)[0]), [big]);
 	await new Promise((res) => w.setTimeout(res, 0));
 	assert.equal(fetchStub.calls.length, 0);
 	assert.ok(!errEl(w).hidden);
@@ -240,7 +332,7 @@ test("an oversize file is rejected before any request", async (t) => {
 test("a file of an unsupported type is rejected before any request", async (t) => {
 	const fetchStub = uploadFetch([]);
 	const w = await page({ rows: [{ text: "" }] }, fetchStub);
-	dropFiles(w, rows(w)[0], [makeFile(w, "doc.pdf", "application/pdf")]);
+	dropFiles(w, slot(rows(w)[0]), [makeFile(w, "doc.pdf", "application/pdf")]);
 	await new Promise((res) => w.setTimeout(res, 0));
 	assert.equal(fetchStub.calls.length, 0);
 	assert.ok(!errEl(w).hidden);
@@ -249,7 +341,7 @@ test("a file of an unsupported type is rejected before any request", async (t) =
 
 test("a server-side rejection maps onto the upload-failed message", async (t) => {
 	const w = await page({ rows: [{ text: "" }] }, uploadFetch([{}]));
-	dropFiles(w, rows(w)[0], [makeFile(w, "a.png", "image/png")]);
+	dropFiles(w, slot(rows(w)[0]), [makeFile(w, "a.png", "image/png")]);
 	await new Promise((res) => w.setTimeout(res, 0));
 	assert.ok(!errEl(w).hidden);
 	assert.equal(errEl(w).textContent, "Upload failed — please try again");
@@ -261,20 +353,24 @@ test("a failed request maps onto the upload-failed message", async (t) => {
 		{ rows: [{ text: "" }] },
 		async () => { throw new Error("network down"); }
 	);
-	dropFiles(w, rows(w)[0], [makeFile(w, "a.png", "image/png")]);
+	dropFiles(w, slot(rows(w)[0]), [makeFile(w, "a.png", "image/png")]);
 	await new Promise((res) => w.setTimeout(res, 0));
 	assert.ok(!errEl(w).hidden);
 	assert.equal(errEl(w).textContent, "Upload failed — please try again");
 });
 
-test("the file picker's change event uploads into its row", async (t) => {
+test("the file picker's change event uploads the first picked file only", async (t) => {
 	const fetchStub = uploadFetch([{ id: "img-pick9999", w: 2, h: 2 }]);
 	const w = await page({ rows: [{ text: "A" }, { text: "B" }] }, fetchStub);
 	const inp = rows(w)[1].querySelector(".choice-file");
 	// a live FileList, like the browser's: the list the handler reads
 	// reflects the input, so the handler's own clear empties it too.
-	// The snapshot must be taken before the clear, or nothing uploads.
-	const live = [makeFile(w, "p.png", "image/png")];
+	// The snapshot must be taken before the clear, or nothing uploads —
+	// and the second file is discarded (the per-row slot takes one only).
+	const live = [
+		makeFile(w, "p.png", "image/png"),
+		makeFile(w, "q.png", "image/png"),
+	];
 	Object.defineProperty(inp, "files", { get: () => live, configurable: true });
 	Object.defineProperty(inp, "value", {
 		get: () => "",
@@ -284,6 +380,9 @@ test("the file picker's change event uploads into its row", async (t) => {
 	inp.dispatchEvent(new w.Event("change", { bubbles: true }));
 	await new Promise((res) => w.setTimeout(res, 0));
 	assert.equal(fetchStub.calls.length, 1);
+	// the request carries the first file only
+	assert.equal(fetchStub.bodies[0].getAll("files").length, 1);
+	assert.equal(rows(w).length, 2); // the second file added no row
 	const picked = rows(w)[1].querySelector('.choice-slot img.choice-img');
 	assert.equal(picked && picked.getAttribute("src"), "/vote-img/img-pick9999/thumb");
 });
@@ -351,21 +450,44 @@ test("dragging the grip reorders the rows and their fields", async (t) => {
 	assert.ok(!r[0].draggable);
 });
 
-test("a file drag over the form marks the drop target", async (t) => {
-	const w = await page({ rows: [{ text: "" }] }, uploadFetch([]));
-	const container = w.document.getElementById("choice-rows");
+test("a file drag marks the slot, not the row; a drop off the slot does nothing", async (t) => {
+	const fetchStub = uploadFetch([]);
+	const w = await page({ rows: [{ text: "" }] }, fetchStub);
+	const row = rows(w)[0];
+	const s = slot(row);
 	const enter = new w.Event("dragenter", { bubbles: true, cancelable: true });
 	enter.dataTransfer = { types: ["Files"] };
-	container.dispatchEvent(enter);
-	assert.ok(container.classList.contains("drop-target"));
+	s.dispatchEvent(enter);
+	assert.ok(s.classList.contains("dropping"));
 	const leave = new w.Event("dragleave", { bubbles: true });
-	container.dispatchEvent(leave);
-	assert.ok(!container.classList.contains("drop-target"));
-	// without Files, no target mark
+	s.dispatchEvent(leave);
+	assert.ok(!s.classList.contains("dropping"));
+	// the row (outside the slot) and a non-file drag mark nothing
+	const rowEnter = new w.Event("dragenter", { bubbles: true });
+	rowEnter.dataTransfer = { types: ["Files"] };
+	row.dispatchEvent(rowEnter);
+	assert.ok(!s.classList.contains("dropping"));
 	const plain = new w.Event("dragenter", { bubbles: true });
 	plain.dataTransfer = { types: ["text/plain"] };
-	container.dispatchEvent(plain);
-	assert.ok(!container.classList.contains("drop-target"));
+	s.dispatchEvent(plain);
+	assert.ok(!s.classList.contains("dropping"));
+	// a drop on the row itself (not the slot) uploads nothing
+	dropFiles(w, row, [makeFile(w, "x.png", "image/png")]);
+	await new Promise((res) => w.setTimeout(res, 0));
+	assert.equal(fetchStub.calls.length, 0);
+	assert.equal(rows(w).length, 1);
+});
+
+test("a file drag over the zone marks it a drop target", async (t) => {
+	const w = await page({ rows: [{ text: "" }] }, uploadFetch([]));
+	const zone = w.document.getElementById("image-zone");
+	const enter = new w.Event("dragenter", { bubbles: true, cancelable: true });
+	enter.dataTransfer = { types: ["Files"] };
+	zone.dispatchEvent(enter);
+	assert.ok(zone.classList.contains("drop-target"));
+	const leave = new w.Event("dragleave", { bubbles: true });
+	zone.dispatchEvent(leave);
+	assert.ok(!zone.classList.contains("drop-target"));
 });
 
 test("the mode checkboxes and the voting type disable each other", async (t) => {

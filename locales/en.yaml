@@ -133,13 +133,19 @@ page.copied: "Copied!"
 page.deleteWithName: "Delete {name}'s answer?"
 page.deleteThis: "Delete this answer?"
 # The option rows' image slot (vote form): the slot's picker, the corner
-# remove, the reorder buttons, and the submit gate's hint (every row
-# needs a label, an image, or both) + the upload failures.
+# remove, the reorder buttons, the two instruction lines atop the rows,
+# the multi-image drop zone below them (one new option per photo), and
+# the submit gate's hint (every row needs a label, an image, or both) +
+# the upload failures.
 form.uploadImage: "Upload image"
 form.removeImage: "Remove image"
 form.moveUp: "Move option up"
 form.moveDown: "Move option down"
 form.optionHint: "Every option needs a label, an image, or both."
+form.optionsImageOne: "Pick or drop one image per option. A drop onto a filled slot replaces its image."
+form.optionsImageMany: "Drop several images into the area below (or click it) to add a new option per image."
+form.imageDropTitle: "Add images"
+form.imageDropHint: "Drop several images here, or click to select images. Each image becomes a new option."
 form.imagesFull: "All 20 options already have images"
 form.fileTooLarge: "Image too large (max 10 MB)"
 form.fileType: "Not a supported image format"

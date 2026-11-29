@@ -1,12 +1,13 @@
 // chooser.js — dynamic choice rows for the vote form: one label and/or
-// one image per row. The image is uploaded to the server the moment it is
-// dropped or picked (resized + re-encoded there); the row keeps the
-// stored image's ID in a hidden field. Multi-file drops fill the dropped
-// row first, then the next image-less rows, then new rows (never
-// overwriting a filled one). Rows reorder by drag (the grip) or the
-// up/down buttons — row order is the column order on the answer page.
-// The submit stays disabled while any row has neither a label nor an
-// image.
+// one image per row. Two upload paths: the row's image slot takes one
+// image (click picks the first file only; a drop — also onto a filled
+// slot, which it replaces — takes the first file), and the multi-image
+// zone below the rows (clickable + a drop target) appends one new option
+// row per image. Every upload goes to the server the moment it lands
+// (resized + re-encoded there); the row keeps the stored image's ID in a
+// hidden field. Rows reorder by drag (the grip) or the up/down buttons —
+// row order is the column order on the answer page. The submit stays
+// disabled while any row has neither a label nor an image.
 (function () {
 	"use strict";
 
@@ -23,6 +24,7 @@
 	const errEl = document.getElementById("upload-err");
 	const formEl = document.getElementById("form");
 	const submit = formEl ? formEl.querySelector('input[type="submit"]') : null;
+	const zone = document.getElementById("image-zone");
 	if (!container || !addBtn || !countEl) return;
 
 	const t = (key) => (window.I18N && window.I18N.t && window.I18N.t[key]) || "";
@@ -63,6 +65,7 @@
 		const n = rows().length;
 		countEl.textContent = n + " / " + MAX;
 		addBtn.disabled = n >= MAX;
+		if (zone) zone.classList.toggle("maxed", n >= MAX);
 	}
 
 	// The submit gate: every row needs a label, an image, or both.
@@ -139,47 +142,27 @@
 	// "files"). The server decodes, resizes (256 + 1024) and re-encodes
 	// each file and answers one result per file, in order. Pre-checks
 	// (size, a known non-image MIME type) fail locally, the rest ride
-	// the network. The planned targets mark their slots .uploading while
-	// the request runs.
+	// the network. The target rows mark their slots .uploading while the
+	// request runs.
 	let busy = false;
 
-	// The slots a batch lands in: the dropped/picked row first (while
-	// image-less), then the next image-less rows, then new ones (null at
-	// the max).
-	function planTargets(n, startRow) {
-		const targets = [];
-		let cursor = -1;
-		for (let idx = 0; idx < n; idx++) {
-			let target = null;
-			if (idx === 0 && startRow && !slotFilled(startRow)) target = startRow;
-			if (!target) {
-				const all = rows();
-				const from = idx === 0 ? 0 : cursor + 1;
-				for (let i = from; i < all.length; i++) {
-					if (!slotFilled(all[i])) {
-						target = all[i];
-						break;
-					}
-				}
-			}
-			if (!target) target = addRow(); // null at the max
-			targets.push(target);
-			if (target) cursor = rows().indexOf(target);
-		}
-		return targets;
-	}
-
-	function upload(fileList, startRow) {
-		if (busy) return;
-		const files = Array.prototype.slice.call(fileList || []);
-		if (!files.length) return;
-
+	// The per-file local pre-checks: "" while the file passes (under 10 MB,
+	// a known image MIME), else the i18n key of the rejection.
+	function precheck(files) {
 		const pre = new Array(files.length).fill("");
 		files.forEach(function (f, i) {
 			if (f.size > MAX_FILE) pre[i] = "form.fileTooLarge";
 			else if (f.type && OK_TYPES.indexOf(f.type) < 0)
 				pre[i] = "form.fileType";
 		});
+		return pre;
+	}
+
+	// The round trip: POST the pre-checked `files` to /vote-img and fill
+	// `targets` (aligned with the accepted files, in order) with the
+	// stored IDs. A null target (the 20-row cap) drops its file.
+	function sendUpload(files, targets, pre) {
+		if (busy) return;
 		const send = files.filter(function (f, i) {
 			return !pre[i];
 		});
@@ -187,8 +170,6 @@
 			showErr(pre[0]);
 			return;
 		}
-
-		const targets = planTargets(send.length, startRow);
 		targets.forEach(function (tr) {
 			if (tr) tr.classList.add("uploading");
 		});
@@ -237,8 +218,53 @@
 			.then(done);
 	}
 
+	// The per-row slot: one image. A pick or a drop lands on this row
+	// alone (a multi-pick keeps the first file only); a drop onto a
+	// filled slot replaces the image — fillSlot swaps it, and the
+	// (label, image) identity rules what happens to the old answers.
+	function uploadToRow(row, file) {
+		const pre = precheck([file]);
+		if (pre[0]) {
+			showErr(pre[0]);
+			return;
+		}
+		sendUpload([file], [row], pre);
+	}
+
+	// The multi-image zone: one new option row per accepted image, always
+	// appended after the last row (addRow returns null at the cap; the
+	// files beyond it drop with their missing row). The trailing empty
+	// placeholder rows (the fresh form's starter line among them) are
+	// subsumed by the photos and removed — after the photo rows are
+	// created, since addRow clones the first row, which must still exist.
+	function addImageRows(files) {
+		const pre = precheck(files);
+		const send = files.filter(function (f, i) {
+			return !pre[i];
+		});
+		if (!send.length) {
+			showErr(pre[0]);
+			return;
+		}
+		const all = rows();
+		let cut = all.length;
+		while (cut > 0 && !rowValid(all[cut - 1])) cut--;
+		const dropped = all.slice(cut);
+		const targets = [];
+		for (let i = 0; i < send.length; i++) targets.push(addRow());
+		if (dropped.length) {
+			dropped.forEach(function (el) {
+				el.remove();
+			});
+			reindex();
+			updateCount();
+			updateGate();
+		}
+		sendUpload(files, targets, pre);
+	}
+
 	// The per-row picker: the slot's file input (the slot is a label
-	// around it).
+	// around it). One image only.
 	container.addEventListener("change", function (e) {
 		const fileInput = e.target;
 		if (!fileInput.matches || !fileInput.matches(".choice-file")) return;
@@ -248,7 +274,7 @@
 		// snapshot would be empty by the time the upload reads it.
 		const files = Array.prototype.slice.call(fileInput.files);
 		fileInput.value = ""; // re-picking the same file re-fires change
-		upload(files, row);
+		if (files.length) uploadToRow(row, files[0]);
 	});
 
 	// The slot's corner x removes the image (the row keeps its label).
@@ -412,6 +438,13 @@
 		lineMark = null;
 	}
 
+	// The image slots' .dropping marks (the file-drag highlight).
+	function clearSlotDrops() {
+		rows().forEach(function (r) {
+			slotOf(r).classList.remove("dropping");
+		});
+	}
+
 	container.addEventListener("mousedown", function (e) {
 		const grip = e.target.closest && e.target.closest(".choice-grip");
 		if (!grip) return;
@@ -444,17 +477,25 @@
 		}
 	});
 	container.addEventListener("dragover", function (e) {
-		if (!dragRow && !hasFiles(e)) return;
+		if (dragRow) {
+			e.preventDefault();
+			if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+			const y = e.clientY;
+			// Over the dragged row's own slot the line stays where it is
+			// (the row is never its own target, so a computed target would
+			// just erase it — the pickup line sits in this gap, so "stay
+			// put" reads as "no move yet").
+			if (y >= dragGeom.top && y <= dragGeom.bottom) return;
+			applyLine(dropTarget(y));
+			return;
+		}
+		// A file drag: only a row's image slot is a drop target (the rest
+		// of the row and the list itself are not — the zone below the
+		// rows handles the multi-image case).
+		if (!hasFiles(e)) return;
+		if (!(e.target.closest && e.target.closest(".choice-slot"))) return;
 		e.preventDefault();
-		if (!dragRow) return;
-		if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-		const y = e.clientY;
-		// Over the dragged row's own slot the line stays where it is
-		// (the row is never its own target, so a computed target would
-		// just erase it — the pickup line sits in this gap, so "stay
-		// put" reads as "no move yet").
-		if (y >= dragGeom.top && y <= dragGeom.bottom) return;
-		applyLine(dropTarget(y));
+		if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
 	});
 	container.addEventListener("drop", function (e) {
 		e.preventDefault();
@@ -473,11 +514,11 @@
 			dragGeom = null;
 			return;
 		}
-		container.classList.remove("drop-target");
-		upload(
-			e.dataTransfer ? e.dataTransfer.files : [],
-			e.target.closest ? e.target.closest(".choice-row") : null
-		);
+		clearSlotDrops();
+		const slot = e.target.closest && e.target.closest(".choice-slot");
+		if (!slot || !e.dataTransfer) return;
+		const file = e.dataTransfer.files && e.dataTransfer.files[0];
+		if (file) uploadToRow(slot.closest(".choice-row"), file);
 	});
 	container.addEventListener("dragend", function () {
 		if (dragRow) {
@@ -486,14 +527,18 @@
 			dragGeom = null;
 		}
 		clearDropMarks();
-		container.classList.remove("drop-target");
+		clearSlotDrops();
 	});
 	container.addEventListener("dragenter", function (e) {
 		if (dragRow || !hasFiles(e)) return;
-		container.classList.add("drop-target");
+		const slot = e.target.closest && e.target.closest(".choice-slot");
+		if (slot) slot.classList.add("dropping");
 	});
 	container.addEventListener("dragleave", function (e) {
-		if (e.target === container) container.classList.remove("drop-target");
+		if (!e.target.closest) return;
+		const slot = e.target.closest(".choice-slot");
+		if (slot && (!e.relatedTarget || !slot.contains(e.relatedTarget)))
+			slot.classList.remove("dropping");
 	});
 	// A page scroll or resize mid-drag makes the pickup measurement
 	// stale — re-measure (one frame of rect reads, only while a row is
@@ -508,6 +553,45 @@
 	window.addEventListener("resize", function () {
 		if (dragRow) measureDrag();
 	});
+
+	// ---- the multi-image zone (below the rows) ----------------------------
+	// One new option row per image, always appended. Clickable (the label
+	// around its hidden multi-file input; Enter/Space work while focused)
+	// and a drop target; the input follows the per-row snapshot rule (the
+	// live FileList is read before the value clear).
+	if (zone) {
+		const zoneFile = zone.querySelector('input[type="file"]');
+		zoneFile.addEventListener("change", function () {
+			const files = Array.prototype.slice.call(zoneFile.files);
+			zoneFile.value = ""; // re-picking the same file re-fires change
+			if (files.length) addImageRows(files);
+		});
+		zone.addEventListener("keydown", function (e) {
+			if (e.key !== "Enter" && e.key !== " ") return;
+			e.preventDefault();
+			zoneFile.click();
+		});
+		zone.addEventListener("dragover", function (e) {
+			if (!hasFiles(e)) return;
+			e.preventDefault();
+			if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+		});
+		zone.addEventListener("dragenter", function (e) {
+			if (hasFiles(e)) zone.classList.add("drop-target");
+		});
+		zone.addEventListener("dragleave", function (e) {
+			if (!e.relatedTarget || !zone.contains(e.relatedTarget))
+				zone.classList.remove("drop-target");
+		});
+		zone.addEventListener("drop", function (e) {
+			e.preventDefault();
+			zone.classList.remove("drop-target");
+			const files = e.dataTransfer
+				? Array.prototype.slice.call(e.dataTransfer.files)
+				: [];
+			if (files.length) addImageRows(files);
+		});
+	}
 
 	// ---- a click on the greyed submit flashes the gate hint ---------------
 	// (a disabled input swallows its own click — the CSS pointer-events

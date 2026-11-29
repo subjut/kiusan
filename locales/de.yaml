@@ -117,14 +117,19 @@ page.copied: "Kopiert!"
 page.deleteWithName: "Antwort von {name} löschen?"
 page.deleteThis: "Diese Antwort löschen?"
 # Das Bildfeld der Optionszeilen (Abstimmungsformular): der Dateipicker,
-# das Eck-Entfernen, die Reihungs-Buttons und das Hinweisfeld der
-# Absende-Sperre (jede Zeile braucht Namen, Bild oder beides) + die
-# Upload-Fehler.
+# das Eck-Entfernen, die Reihungs-Buttons, die zwei Hinweizeilen über den
+# Zeilen, der Mehrfach-Bildbereich darunter (ein neues Foto = eine neue
+# Option) und das Hinweisfeld der Absende-Sperre (jede Zeile braucht
+# Namen, Bild oder beides) + die Upload-Fehler.
 form.uploadImage: "Bild hochladen"
 form.removeImage: "Bild entfernen"
 form.moveUp: "Option nach oben"
 form.moveDown: "Option nach unten"
 form.optionHint: "Jede Option braucht einen Namen, ein Bild oder beides."
+form.optionsImageOne: "Wähle oder ziehe für jede Option ein Bild hinein; ein Bild auf ein gefülltes Feld ersetzt das bisherige."
+form.optionsImageMany: "Ziehe mehrere Fotos in den Bereich unten (oder klicke ihn an), um aus jedem Foto eine neue Option zu machen."
+form.imageDropTitle: "Bilder hinzufügen"
+form.imageDropHint: "Mehrere Bilder hierher ziehen oder zum Auswählen klicken. Aus jedem Bild wird eine neue Option."
 form.imagesFull: "Alle 20 Optionen haben bereits Bilder"
 form.fileTooLarge: "Bild zu groß (max. 10 MB)"
 form.fileType: "Kein unterstütztes Bildformat"

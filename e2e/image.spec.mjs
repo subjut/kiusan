@@ -36,6 +36,14 @@ test("upload -> reorder -> table display -> lightbox", async ({ page }) => {
 	const row1 = page.locator("#choice-rows .choice-row").nth(1);
 	await row1.locator('input[type=text]').fill("Plain option");
 
+	// The multi-image zone below the rows: one new option row per photo,
+	// appended after the last row.
+	await page
+		.locator("#image-zone-file")
+		.setInputFiles({ name: "pic2.png", mimeType: "image/png", buffer: PNG });
+	const row2 = page.locator("#choice-rows .choice-row").nth(2);
+	await expect(row2.locator(".choice-slot")).toHaveClass(/filled/);
+
 	// Reorder the text option in front: the row order is the column order.
 	await row1.locator('.choice-move[data-dir="up"]').click();
 	await expect(
@@ -45,16 +53,17 @@ test("upload -> reorder -> table display -> lightbox", async ({ page }) => {
 	await page.locator("#form input[type=submit]").click();
 	await expect(page).toHaveURL(/\/vote\/[^/]+$/);
 
-	// The admin page: the first column is the text option, the second the
-	// image (the label above the 64px thumbnail).
+	// The admin page: text option first, then the two images (the label
+	// above the 64px thumbnail while the option carries one).
 	const ths = page.locator("thead th.th-choice");
-	await expect(ths).toHaveCount(2);
+	await expect(ths).toHaveCount(3);
 	await expect(ths.nth(0)).toContainText("Plain option");
 	await expect(ths.nth(1)).toHaveClass(/th-img/);
 	await expect(ths.nth(1)).toContainText("Red square");
+	await expect(ths.nth(2)).toHaveClass(/th-img/); // the label-less one
 	await expect(ths.nth(1).locator(".choice-thumb img")).toHaveAttribute(
 		"src",
-		/^\/vote-img\/[^/]+\/thumb$/
+		/^\/vote-img\/[^^/]+\/thumb$/
 	);
 
 	// ---- The lightbox: full size over the greyed backdrop ----
@@ -62,14 +71,17 @@ test("upload -> reorder -> table display -> lightbox", async ({ page }) => {
 	await expect(box).toBeHidden();
 	await ths.nth(1).locator(".choice-thumb").click();
 	await expect(box).toBeVisible();
-	// This vote carries one image option — nothing to cycle to, so the
-	// prev/next arrows stay hidden (a moving target for nothing).
-	await expect(box.locator(".lightbox-prev")).toBeHidden();
-	await expect(box.locator(".lightbox-next")).toBeHidden();
+	// This vote carries two image options — the prev/next arrows show and
+	// the → key cycles to the label-less one.
+	await expect(box.locator(".lightbox-prev")).toBeVisible();
+	await expect(box.locator(".lightbox-next")).toBeVisible();
 	const full = box.locator(".lightbox-img");
-	await expect(full).toHaveAttribute("src", /^\/vote-img\/[^/]+$/);
+	await expect(full).toHaveAttribute("src", /^\/vote-img\/[^^/]+$/);
 	await expect(full).not.toHaveAttribute("src", /thumb$/);
 	await expect(full).toBeVisible();
+	const firstSrc = await full.getAttribute("src");
+	await page.keyboard.press("ArrowRight");
+	expect(await full.getAttribute("src")).not.toBe(firstSrc);
 	// Esc closes it.
 	await page.keyboard.press("Escape");
 	await expect(box).toBeHidden();

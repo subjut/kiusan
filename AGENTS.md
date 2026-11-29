@@ -258,9 +258,13 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   edit-mode keep, the character counters, the single-signup wipe
   warning, the locale-switch re-render), the vote form's choice-row
   picker (`chooser.js`: the submit gate = a label *or* an image per row
-  + the gate-hint flash, the image slot's fill/clear + the upload's
-  multi-file target planning with the live-`FileList` snapshot, the
-  row's add / remove / move / drag reorder (the landing line's
+  + the gate-hint flash, the per-slot single-image upload (pick =
+  first file only with a FormData body check, drop = fill / replace),
+  the slot/row drop-scope no-ops + the `dropping` / zone
+  `drop-target` drag marks, the multi-image zone's append-a-row-per-
+  photo (drop + the live-`FileList` picker snapshot) + its trailing-
+  empty-row subsumption, the row's add / remove / move / drag reorder
+  (the landing line's
   on-pickup show, the stay-put over the row gaps, the nearest-midpoint
   flip) + the hidden-field reindex, the mode-checkbox interlock, the
   character counters), the poll
@@ -327,9 +331,10 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   the browser — DST-dependent, never hardcoded —, the time cell pinning
   the zone, and the German re-format of the date labels after a locale
   switch), the image-options journey on a real form (a hand-built PNG
-  through the file picker, the row's thumbnail + stored ID, the row
-  order becoming the column order, the header thumbnails, the lightbox
-  open/close, the single-image arrows' hidden state), the
+  through the file picker + a second through the multi-image zone's
+  append, the row's thumbnail + stored ID, the row order becoming the
+  column order, the header thumbnails, the lightbox open/close + the
+  two-image arrow cycle), the
   back/forward-restore convergence (headless Chromium does
   not bfcache-park these pages, so the spec pins the converged outcome,
   not the parking: the UI strings of a page whose locale was set on a
@@ -643,9 +648,13 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   `static/meet-gone.html` — the 404 page for a deleted poll or vote,
   `static/vote-form.html` — the vote create/edit form (incl. the
   `Voting type:` radio group, the hide-totals checkbox, and the
-  choice-row picker — each row a drag & drop / click-to-pick image
-  slot (the `chooser.js` target, a hidden `multiple` file input) beside
-  a label input + the add-option button —); both form templates end
+  choice-row picker — a two-line instruction list atop the rows, each
+  row a single-image slot (click opens the picker — the first file
+  only —, drag & drop, a drop onto a filled slot replaces the image;
+  the `chooser.js` target, a hidden file input) beside a label input,
+  the add-option button, and a multi-image drop zone below it
+  (clickable + drag & drop, one new option row per photo — a hidden
+  `multiple` file input) —); both form templates end
   with a `.form-actions` submit/cancel bar — the submit input plus,
   in edit mode only (gated on the stored admin key,
   `.MeetForm.MeetingKey` / `.VoteForm.VoteKey`), a `btn-secondary`
@@ -705,11 +714,17 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   link-box sizing; loaded ahead of `poll.js`/`vote.js` and providing
   their `t()`/`fill()` globals), `chooser.js` — the vote
   form's choice-row picker (each row an image slot + a label: the
-  image is uploaded to `POST /vote-img` the moment it is dropped/picked
-  — the row keeps the stored image's ID in a hidden `choiceIMGN`
-  field —; a multi-file drop fills the dropped row first, then the
-  next image-less rows, then new rows, never overwriting a filled one;
-  rows add / remove / move / drag-reorder (the landing line is
+  slot takes one image — click picks the first file only, a drop (also
+  onto a filled slot, which it replaces) takes the first file —,
+  uploaded to `POST /vote-img` the moment it lands, the row keeping
+  the stored image's ID in a hidden `choiceIMGN` field; a multi-image
+  zone below the rows (clickable + a drop target, its hidden
+  `multiple` input following the same live-`FileList` snapshot rule)
+  appends one new option row per photo (subsuming + removing any
+  trailing placeholder row with no label and no image — the fresh
+  form's starter line, so the photos start the list) — the rest of a
+  row takes no drops, there is no list-wide catch-all; rows add /
+  remove / move / drag-reorder (the landing line is
   nearest-midpoint over the whole container, the rows' geometry measured
   once on pickup + re-measured on scroll/resize so the per-event target
   is pure math — it shows at the dragged row's own position on pickup,
@@ -768,10 +783,13 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   borderless footer row (`.final-footer-row`) sitting on the page
   background outside it, plus the check-only final toggles
   (`.final-btn`), the choice-row image slots (the 64px `.choice-slot`
-  and its `.filled` / `.uploading` / remove-corner states, the
-  CSS-drawn 3×3 dot-matrix `.choice-grip`, the empty slot's
-  `.choice-slot-icon` photo placeholder (block-level, so it centers
-  exactly), the table header's `.choice-thumb`) + the lightbox
+  and its `.filled` / `.uploading` / `.dropping` / remove-corner
+  states, the CSS-drawn 3×3 dot-matrix `.choice-grip`, the empty
+  slot's `.choice-slot-icon` photo placeholder (block-level, so it
+  centers exactly), the table header's `.choice-thumb`), the
+  `.options-intro` instruction list + the `.image-zone` multi-image
+  drop zone (dashed frame, the `.drop-target` hover/drag state, the
+  `.maxed` cap state) + the lightbox
   (`.lightbox`: `object-fit: contain`, 96vw/vh box, greyed backdrop,
   the `.lightbox-close` +
   `.lightbox-prev` / `.lightbox-next` round controls on the `--lb-ctl-*`
@@ -843,9 +861,10 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   `submit-gate.spec.mjs` (the real-coord clicks on the disabled
   submits), `dates.spec.mjs` (the real-ICU date values in the poll's
   zone), `image.spec.mjs` (the image-options journey on a real form —
-  a hand-built PNG through the file picker, the row's thumbnail +
-  stored ID, the row order becoming the column order, the header
-  thumbnails, the lightbox open/close), `bfcache.spec.mjs` (the
+  a hand-built PNG through the file picker + a second through the
+  multi-image zone's append, the row's thumbnail + stored ID, the row
+  order becoming the column order, the header thumbnails, the lightbox
+  open/close + the two-image arrow cycle), `bfcache.spec.mjs` (the
   back/forward-restore convergence),
   and `ratelimit.spec.mjs` (the 21st create → 429, on its own `:8081`
   server).
@@ -1303,10 +1322,16 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   drops the marks, from freetext drops the notes.
 - **Option images (vote options)**: a vote option may carry an image.
   The form page's choice rows each pair a label input with an image
-  slot (drag & drop / click-to-pick, multi-file at once — the images
-  upload to `POST /vote-img` the moment they are dropped/picked and the
-  row keeps the stored image's ID in a hidden `choiceIMGN` field);
-  a row is valid while it carries a label *or* an image (both the
+  slot (one image: click-to-pick and drag & drop both take the first
+  file only, a drop onto a filled slot *replaces* the image — the
+  image uploads to `POST /vote-img` the moment it lands and the row
+  keeps the stored image's ID in a hidden `choiceIMGN` field; the slot
+  is the only drop target on a row, the list itself takes no drops);
+  a multi-image drop zone below the rows (clickable + drag & drop)
+  appends one new option row per photo, removing the trailing empty
+  placeholder rows it subsumes (the fresh form's starter line among
+  them); a row is valid while it carries a label *or* an image (both
+  the
   client's submit gate and the server's row loop enforce it — the
   label is optional *only* while the row has an image), and the row
   order is the answers table's column order. Identity:
@@ -1393,7 +1418,8 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   gate after the full decode, and don't raise a cap without checking
   the body limit.
 - **The image picker snapshots a live `FileList`**: in `chooser.js`
-  the file input's `change` handler must snapshot `input.files`
+  the file inputs' `change` handlers (the per-row slot's and the
+  zone's) must snapshot `input.files`
   (`Array.prototype.slice.call`) *before* clearing `input.value` —
   the clear is what makes re-picking the same file re-fire `change`,
   and `files` is a live list, so a read after the clear is empty in a
