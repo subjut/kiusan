@@ -48,6 +48,16 @@ type Config struct {
 	DBPassword string
 	DBName     string // relational: database name; sqlite: the file name in DataDir
 	DBSSLMode  string // postgres only
+
+	// Email (KIUSAN_SMTP_* / smtp.*): the external SMTP relay. While the
+	// host and the from address are unset, the whole mail feature (and
+	// its form fields) is off.
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUser     string
+	SMTPPassword string
+	SMTPFrom     string // display address of the sender
+	SMTPSSL      string // starttls (default) | implicit | insecure
 }
 
 // configFile mirrors the keys kiusan.yaml may carry. Every key is
@@ -69,6 +79,14 @@ type configFile struct {
 		Name     string `yaml:"name,omitempty"`
 		SSLMode  string `yaml:"sslmode,omitempty"`
 	} `yaml:"db,omitempty"`
+	SMTP struct {
+		Host     string `yaml:"host,omitempty"`
+		Port     int    `yaml:"port,omitempty"`
+		User     string `yaml:"user,omitempty"`
+		Password string `yaml:"password,omitempty"`
+		From     string `yaml:"from,omitempty"`
+		SSL      string `yaml:"ssl,omitempty"`
+	} `yaml:"smtp,omitempty"`
 }
 
 // loadConfig resolves the runtime configuration in three layers: built-in
@@ -116,6 +134,18 @@ func loadConfig() (Config, error) {
 		c.DBPassword = file.DB.Password
 		c.DBName = file.DB.Name
 		c.DBSSLMode = file.DB.SSLMode
+		c.SMTPHost = file.SMTP.Host
+		c.SMTPPort = file.SMTP.Port
+		c.SMTPUser = file.SMTP.User
+		c.SMTPPassword = file.SMTP.Password
+		c.SMTPFrom = file.SMTP.From
+		c.SMTPSSL = file.SMTP.SSL
+		if c.SMTPPort != 0 && (c.SMTPPort < 1 || c.SMTPPort > 65535) {
+			return Config{}, fmt.Errorf("smtp.port in %s must be 1-65535, got %d", path, c.SMTPPort)
+		}
+		if c.SMTPSSL != "" && !validSMTPSSL(c.SMTPSSL) {
+			return Config{}, fmt.Errorf("smtp.ssl in %s must be starttls, implicit, or insecure, got %q", path, c.SMTPSSL)
+		}
 	}
 
 	// Layer 2: the environment, which wins over the file. Each value the
@@ -188,6 +218,41 @@ func loadConfig() (Config, error) {
 		c.DBSSLMode = v
 		file.DB.SSLMode = v
 	}
+	if v := os.Getenv("KIUSAN_SMTP_HOST"); v != "" {
+		c.SMTPHost = v
+		file.SMTP.Host = v
+	}
+	if v := os.Getenv("KIUSAN_SMTP_PORT"); v != "" {
+		p, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("KIUSAN_SMTP_PORT must be a number, got %q", v)
+		}
+		if p < 1 || p > 65535 {
+			return Config{}, fmt.Errorf("KIUSAN_SMTP_PORT must be 1-65535, got %q", v)
+		}
+		c.SMTPPort = p
+		file.SMTP.Port = p
+	}
+	if v := os.Getenv("KIUSAN_SMTP_USER"); v != "" {
+		c.SMTPUser = v
+		file.SMTP.User = v
+	}
+	if v := os.Getenv("KIUSAN_SMTP_PASSWORD"); v != "" {
+		c.SMTPPassword = v
+		file.SMTP.Password = v
+	}
+	if v := os.Getenv("KIUSAN_SMTP_FROM"); v != "" {
+		c.SMTPFrom = v
+		file.SMTP.From = v
+	}
+	if v := os.Getenv("KIUSAN_SMTP_SSL"); v != "" {
+		mode := strings.ToLower(v)
+		if !validSMTPSSL(mode) {
+			return Config{}, fmt.Errorf("KIUSAN_SMTP_SSL must be starttls, implicit, or insecure, got %q", v)
+		}
+		c.SMTPSSL = mode
+		file.SMTP.SSL = mode
+	}
 
 	// Layer 3: built-in defaults for whatever is still unset (c only — the
 	// file keeps just what the env/file provided, not the derived
@@ -216,6 +281,12 @@ func loadConfig() (Config, error) {
 	}
 	if c.DBSSLMode == "" {
 		c.DBSSLMode = "disable"
+	}
+	if c.SMTPPort == 0 {
+		c.SMTPPort = 587
+	}
+	if c.SMTPSSL == "" {
+		c.SMTPSSL = "starttls"
 	}
 	c.BaseURL = strings.TrimRight(c.BaseURL, "/")
 	c.SecureCookies = strings.HasPrefix(c.BaseURL, "https://")
@@ -282,6 +353,22 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// validSMTPSSL recognizes the relay's transport modes.
+func validSMTPSSL(mode string) bool {
+	switch mode {
+	case "starttls", "implicit", "insecure":
+		return true
+	}
+	return false
+}
+
+// smtpConfigured reports whether the mail feature is on: a relay host
+// and a sender address are set (the port and the transport mode have
+// built-in defaults).
+func (c Config) smtpConfigured() bool {
+	return c.SMTPHost != "" && c.SMTPFrom != ""
 }
 
 // dsn builds the backend's DSN from the structured parts. KIUSAN_DSN no

@@ -11,7 +11,7 @@
     }
   },
   "containerEnv": {
-    "KIUSAN_SECRET": "dev-only-secret",
+    "KIUSAN_SECRET": "dev-only-secret"
   },
   "customizations": {
     "vscode": {

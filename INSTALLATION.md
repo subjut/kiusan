@@ -7,6 +7,7 @@ Kiusan is a single static binary with everything embedded. The easiest ways to r
 - [Docker](#docker)
 - [Manual](#manual)
 - [Configuration](#configuration)
+- [Email](#email)
 - [Choosing a database backend](#choosing-a-database-backend)
 
 
@@ -50,7 +51,7 @@ volumes:
 
 Set `KIUSAN_BASE_URL` to the domain you serve Kiusan on. It is used to construct the links for the meetings and voting polls. A value starting with `https://` additionally marks the response cookies as `Secure`.
 
-The repository ships a ready-to-use [`docker-compose.yml`](docker-compose.yml) that uses the above setup with additional comments for Postgres.
+The repository ships a ready-to-use [`docker-compose.yml`](docker/docker-compose.yml) that uses the above setup with additional comments for Postgres. Compose reads a `.env` file next to the compose file for variable substitution: while a variable is set there, the base URL, the mail backend, the uid/gid hint, and the (commented-out) database block take their values from it, and the [`docker/.env.example`](docker/.env.example) file is the template for it — while a variable is unset, the compose file's own fallbacks apply.
 
 If you wish to use another database backend, you need to add another service and set the appropirate [environment variables](#configuration). Here is an example for **Postgres**:
 
@@ -200,7 +201,27 @@ The file is created on first run (mode `0600`) and carries the auto-generated CS
 | `KIUSAN_DB_NAME` | `db.name` | `meetings.db` | sqlite: the data file's name in the data dir. MySQL/MariaDB/Postgres: the database name (the database itself must already exist; Kiusan auto-creates the tables). |
 | `KIUSAN_DB_SSLMODE` | `db.sslmode` | `disable` | The postgres SSL mode (postgres only). |
 | `KIUSAN_FINISHED_TTL` | `finished_ttl` | `6` | Time in months (`1`–`120`) until it's deleted after a poll ends or it was closed. |
+| `KIUSAN_SMTP_HOST` | `smtp.host` | *(none — email off)* | The SMTP relay's host. The mail feature (and the forms' email fields) is off while this and `KIUSAN_SMTP_FROM` are unset. |
+| `KIUSAN_SMTP_PORT` | `smtp.port` | `587` | The SMTP relay's port. |
+| `KIUSAN_SMTP_USER` | `smtp.user` | *(empty)* | The SMTP user for authentication. Optional for open relays. |
+| `KIUSAN_SMTP_PASSWORD` | `smtp.password` | *(empty)* | The SMTP password. |
+| `KIUSAN_SMTP_FROM` | `smtp.from` | *(none — email off)* | The sender email address. |
+| `KIUSAN_SMTP_SSL` | `smtp.ssl` | `starttls` | The transport protocol: `starttls`, `implicit` (direct TLS, port 465), `insecure` (no transport encryption). |
 | `KIUSAN_DATA_DIR` | *(env only)* | `.` | The data dir for the config file and the sqlite file. |
+
+
+## Email
+
+Kiusan can send confirmation and notification emails through an external SMTP relay. The feature is off until both a relay host (`KIUSAN_SMTP_HOST`) and a sender address (`KIUSAN_SMTP_FROM`) are configured.
+
+While it is on, both forms (meeting and vote) show an optional **Email** field and an opt-in checkbox **"Email me when a respondent adds or edits an answer"**:
+
+- On creating a poll (and on an edit that adds or changes the address), the address gets a confirmation mail with the respondent and the admin link.
+- With the checkbox set, the address is notified while a respondent adds or edits an answer (the organizer's own answer, submitted through the admin link, is not notified).
+
+Mails are sent asynchronously, and a delivery failure is logged, not shown: a dead relay never blocks or fails a submission. While the relay is unconfigured, the email fields (and the polls' contact line on their pages) are hidden, and a stored address is kept through edits.
+
+> **Deliverability note:** mail from a personal domain without SPF/DKIM records is likely to land in recipients' spam folders or doesn't get delivered at all. Use a relay that signs its outgoing mail, or set up SPF/DKIM for the sender domain.
 
 
 ## Choosing a database backend

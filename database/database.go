@@ -104,12 +104,16 @@ type Meeting struct {
 	Key string `gorm:"primaryKey"`
 	// AdminKey is the admin link, unique across the table; every poll
 	// has one, assigned by the store at creation and never changed.
-	AdminKey     string `gorm:"not null;uniqueIndex"`
-	Title        string `gorm:"not null"`
-	Description  string `gorm:"not null"`
-	Email        string `gorm:"not null"`
-	HideUsers    bool   `gorm:"not null;default:false"`
-	SingleSignup bool   `gorm:"not null;default:false"`
+	AdminKey    string `gorm:"not null;uniqueIndex"`
+	Title       string `gorm:"not null"`
+	Description string `gorm:"not null"`
+	Email       string `gorm:"not null"`
+	// Notify switches on the answer notifications: while set, the
+	// admin's Email gets a mail for every answer a respondent adds or
+	// edits (the organizer's own admin-link answer is excluded).
+	Notify       bool `gorm:"not null;default:false"`
+	HideUsers    bool `gorm:"not null;default:false"`
+	SingleSignup bool `gorm:"not null;default:false"`
 	// Closed stops a poll from accepting answers before its end date:
 	// the admin closes a running poll and re-opens it at will. It is
 	// independent of Expires — a closed poll can expire, an expired one

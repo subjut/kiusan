@@ -74,6 +74,15 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   one or more option columns final (`Vote.FinalChoices`, keyed by the
   options' stable IDs) — same footer-toggle/frame/warning mechanic on
   every voting type, free text and single-choice included.
+- "Email" — the mail backend (the external SMTP relay, `mail.go` + the
+  `KIUSAN_SMTP_*` config keys): the forms' optional contact email +
+  the answer-notification opt-in below it (a toggle, default off; a
+  "leave the field blank to receive no emails" hint) — both hidden
+  while the relay is unconfigured, like the polls' contact line on
+  their pages —, the create / address-changed confirmation with both
+  links, and the respondent add/edit notifications (the organizer's
+  own admin-link answer excluded), plain-text localized mails sent
+  async (failures logged, never blocking) — see Gotchas → Email.
 
 ## Commands
 
@@ -114,8 +123,13 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   finished polls in months, default `6`, validated `1`–`120` where the
   value is provided — env and file, before the default can swallow a 0;
   feeds the janitor's purge and the deletion date shown on the poll/vote
-  pages), and `KIUSAN_DATA_DIR` (env-only — the config file and the
-  sqlite file live there, default `.`).
+  pages), `KIUSAN_SMTP_HOST` / `KIUSAN_SMTP_PORT` (default `587`) /
+  `KIUSAN_SMTP_USER` / `KIUSAN_SMTP_PASSWORD` / `KIUSAN_SMTP_FROM` /
+  `KIUSAN_SMTP_SSL` (`starttls` / `implicit` / `insecure`, default
+  `starttls`) — the external SMTP relay: while `host` + `from` are set
+  the mail feature (and the forms' email fields + the polls' contact
+  line) is on — see Gotchas → Email, and `KIUSAN_DATA_DIR` (env-only —
+  the config file and the sqlite file live there, default `.`).
 - Release: to ship a version, edit `VERSION` (the one-line semver at the
   repo root — the single source of truth, embedded into the binary by
   `version.go` and shown in the footer of every page), rebuild, commit,
@@ -227,8 +241,17 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   per-ID info list, `ReferencedVoteImageIDs`, `DeleteVoteImages`, the
   `DeleteVote` cascade) and the `PurgeFinishedVote` retention sweep are
   pinned in `store/store_test.go`; `image.go` + the `janitor` image sweep
-  are covered by `image_test.go` + `janitor_test.go`. The suites run on
-  GORM-sqlite; each test chdirs into
+  are covered by `image_test.go` + `janitor_test.go`; `mail_test.go`
+  pins the mail backend against a tiny in-test plaintext SMTP stub (the
+  `insecure` relay mode): `validEmailAddr`'s acceptance, the forms'
+  email block + the pages' contact line rendering off on / on the
+  relay, an edit keeping a stored email while the relay is off + a
+  fresh confirmation on a changed address (none while unchanged), the
+  create's confirmation with both links (meeting + vote), the
+  respondent's add + edit notifications, the organizer's own
+  admin-link answer staying silent, and the malformed-address 400 —
+  the send path pinned end to end in-process, no CI change. The suites
+  run on GORM-sqlite; each test chdirs into
   `t.TempDir()` and opens a throwaway store, so the dev data files are
   never touched. Coverage: main ~88%, store ~80%, database ~77%.
 - CI: `.github/workflows/tests.yml` (push to main + PRs): `go build
@@ -299,7 +322,10 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   seeds that data dir with `tools/testdb` (the same file as `./test.db`
   for dev, so the specs can use the real size-capped tables) and
   redirects its link list to `<dataDir>/seed.txt`, which the specs read
-  via `env.mjs`; `KIUSAN_DB_NAME=test.db`; `reuseExistingServer` is off
+  via `env.mjs`; `KIUSAN_DB_NAME=test.db` — the webServer's env also
+  carries a dummy `KIUSAN_SMTP_*` relay (the forms' email fields render
+  only while one is configured; the test server's sends just log a
+  refused connection); `reuseExistingServer` is off
   (the suite seeds + mutates that DB, so a reused server would sit on
   the wrong data file). The specs pin what jsdom fakes: the locale
   contract in a real browser (the in-place dropdown switch — no
@@ -537,6 +563,32 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   dropped). The blank decoder imports (`image/png`, `image/gif`,
   `golang.org/x/image/webp`) make the formats the form's file input
   accepts all decodable.
+- `mail.go` — the mail backend (the external SMTP relay, on
+  `wneessen/go-mail v0.8.2` — the go.mod's `go` line is at 1.26.10 for
+  it): `mailTarget` (the recipient + localized subject/body; a zero
+  target is not sent), `mailClient` (the client from the config:
+  `starttls` = mandatory STARTTLS + the host's `ServerName`, `implicit`
+  = direct TLS (465), `insecure` = plaintext `NoTLS`; while a user is set
+  the auth is `mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover)` —
+  v0.8.x's `WithUsername`/`WithPassword` alone are stored but *never
+  used*, no `AUTH` goes out, and the relay rejects the send as "not
+  logged in"; auto-discover picks the strongest advertised mechanism
+  safe for the connection's encryption state; `mailTimeout` = 10 s),
+  `sendMail` (the sender captured before the goroutine — the async send
+  never reads the config global —, the goroutine + 10 s context;
+  failures logged only — a dead relay never blocks or fails a
+  request), `fillText` (the catalogs' single-brace placeholder
+  substitution — they never carry `{{...}}`), `confirmMail` (the
+  admin's created / address-changed confirmation with both `absURL`
+  links, the `email.kindMeeting` / `email.kindVote` word) and
+  `notifyAnswerMail` (the respondent's add/edit notification, the
+  entity's `Notify` opt-in), `validEmailAddr` (the RFC 5322 gate —
+  go-mail's own parser; an empty raw passes, the field is optional). The
+  send sites: `meet-form.go` / `vote-form.go` (the confirmation — on
+  create, and on an edit that adds or changes the address) and
+  `answers.go`' `answerPost` (the notification, the organizer's own
+  admin-link answer excluded — the `pollOps.notifyMail` surface, wired
+  by `meetOps` / `voteOps`).
 - `vote-img.go` — the image upload + serve routes: the upload limits
   (`maxUploadBytes` = 10 MB per file — a phone photo is the largest
   sensible source, everything above is discarded by the resize —,
@@ -877,16 +929,27 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   module cache — back to `vscode` via a `chown` in the same `RUN`, so
   the non-root container user can write to the cache from day one);
   `devcontainer.json` builds it (port 8080 forwarded, a fixed dev
-  `KIUSAN_SECRET`); `README.md` documents the three test suites.
-- `Dockerfile` + `.dockerignore` — the deployment image: a two-stage Alpine
-  build (`golang:1.27-alpine` → `alpine:3.24`, minor tags — patch updates
-  to the base flow in on each rebuild automatically), the static
-  `CGO_ENABLED=0` binary (all three DB drivers are pure Go, and the
-  `time/tzdata` bundle in `main.go` means no tzdata package at runtime),
-  a non-root `kiusan` user pinned to 1000:1000, `KIUSAN_DATA_DIR=/data`
-  as the volume for the config file + sqlite file, and a `wget`
-  healthcheck against `/`. There is no `USER` directive: `entrypoint.sh`
-  (repo root, copied into the image) starts as root, does `mkdir -p` +
+  `KIUSAN_SECRET`); the devcontainer injects no env file — a
+  `runArgs --env-file` onto a gitignored `dev.env` can't survive a
+  fresh setup (`docker run` resolves the file host-side before the
+  container exists, and Zed's devcontainer runner has no pre-create
+  hook, the spec's `onBuild` pre-build ignored) — so the SMTP relay's
+  dev config lives in the app's own gitignored 0600 `kiusan.yaml`
+  (its `smtp:` block, auto-created by the first `go run .`);
+  `README.md` documents the three test suites + that flow.
+- `docker/` — the deployment image files: the `Dockerfile` (two-stage
+  Alpine build `golang:1.27-alpine` → `alpine:3.24`, minor tags — patch
+  updates to the base flow in on each rebuild automatically; the static
+  `CGO_ENABLED=0` binary — all three DB drivers are pure Go, and the
+  `time/tzdata` bundle in `main.go` means no tzdata package at runtime;
+  a non-root `kiusan` user pinned to 1000:1000; `KIUSAN_DATA_DIR=/data`
+  as the volume for the config file + sqlite file; a `wget` healthcheck
+  against `/`), `entrypoint.sh` (copied into the image),
+  `docker-compose.yml` (reads a sibling `.env` for the base URL, the
+  SMTP block, the uid/gid hint, and the commented db block — the
+  `${VAR:-fallback}` form, the fallbacks keeping mail off and the db
+  block off while unset), and `.env.example` (the template for it). There is no `USER` directive:
+  `entrypoint.sh` starts as root, does `mkdir -p` +
   `chown -R` on the data dir, and drops to `KIUSAN_UID`/`KIUSAN_GID`
   (default 1000:1000 via the baked `kiusan` user) through `gosu`; a
   non-root start (`--user`) skips the setup and runs as-is. The two env
@@ -896,8 +959,11 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   volume; the external-postgres switch — a commented-out
   `postgres:17-alpine` `db` service plus the `KIUSAN_STORE`/`KIUSAN_DB_*`
   env block — is included but off by default, and the
-  `KIUSAN_UID`/`KIUSAN_GID` bind-mount hint is commented out). `.github/workflows/docker.yml` (the `Docker`
-  workflow) builds `linux/amd64,linux/arm64` and pushes them to
+  `KIUSAN_UID`/`KIUSAN_GID` bind-mount hint is commented out).
+  `.dockerignore` stays at the repo root (the build context's root) and
+  excludes the compose + example files from the context.
+  `.github/workflows/docker.yml` (the `Docker` workflow) builds
+  `linux/amd64,linux/arm64` and pushes them to
   `ghcr.io/subjut/kiusan` tagged `v<VERSION>` (read from the `VERSION`
   file) + `latest` — triggered by `workflow_dispatch` (an optional custom
   `tag` input) and by `push: tags: ["v*"]`, which builds the tagged
@@ -905,7 +971,8 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   short-circuit expression picks the git tag on tag pushes and
   `v<VERSION>` / the input on manual runs; `GITHUB_TOKEN` login (the
   package must be toggled to Public in the GitHub package settings for
-  pulls), gha build cache.
+  pulls), gha build cache; the build step carries `file:
+  docker/Dockerfile` (the context stays the repo root).
 - `tools/testdb/` — the seed test-database generator (a `main` package,
   see Commands → Test database): it builds `test.db` through the app's
   own `store` package (same GORM schema, same key minting, so the file is
@@ -920,7 +987,8 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   `htmltest_test.go` (the parser-based page assertions, see Commands →
   Tests), `helpers_test.go` (the pure-helper unit tests),
   `image_test.go` + `vote-img_test.go` (the upload pipeline + the
-  upload/serve routes, see Commands → Tests),
+  upload/serve routes, see Commands → Tests), `mail_test.go` (the mail
+  backend's in-test SMTP stub pinning, see Commands → Tests),
   `janitor_test.go` (one `purgeFinished` pass: the due finished
   polls + votes are gone, the younger ones survive, the compaction
   loses no data) and the other suites live in the root package; `.github/workflows/tests.yml` is the CI
@@ -1480,3 +1548,42 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   ownership setup (`--user` still works on an already correctly owned
   dir). `KIUSAN_UID`/`KIUSAN_GID` are image-level only: no
   `kiusan.yaml` keys, the config layer's fixed key list ignores them.
+- **Email (the SMTP relay)**: `wneessen/go-mail` behind the
+  `KIUSAN_SMTP_*` keys (see Commands → Configuration); "configured" =
+  `host` + `from` set (the port defaults 587, the transport
+  `starttls`; `insecure` = plaintext for the local test relay,
+  `implicit` = direct TLS on 465). **Auth gotcha**: go-mail v0.8.x's
+  `WithUsername`/`WithPassword` are stored but *never used* on their
+  own — without an explicit `mail.WithSMTPAuth(…)` the client's auth
+  type stays at its `NoAuth` default and no `AUTH` command is sent, so
+  the relay accepts the session, lets `MAIL FROM` through, and only
+  rejects at `RCPT TO` with `553 5.7.1 … Sender address rejected: not
+  logged in` (Proton's relay does exactly this). `mailClient` therefore
+  pairs the credentials with `mail.SMTPAuthAutoDiscover`, which picks
+  the strongest advertised mechanism safe for the connection's
+  encryption state (SCRAM over plaintext, PLAIN/LOGIN over TLS —
+  Proton answers PLAIN). The `mail_test.go` stub mirrors the gate
+  (advertises CRAM-MD5, completes the handshake, 553s an
+  unauthenticated delivery) so a dropped `AUTH` exchange fails the
+  suite. While unconfigured the whole
+  feature is off: the forms' email field + hint + notify checkbox
+  render nowhere, the polls' contact line stays off their pages — and
+  a form edit must not wipe a stored email (the field is simply
+  absent, the handlers keep the stored value + flag). The address is
+  optional; a non-empty one is gated by `validEmailAddr` (go-mail's
+  RFC 5322 parser) → the plain-text 400 `Email address is malformed`
+  (server-side, independent of the UI gate). Sends: the confirmation
+  on create + on an edit that adds or changes the address (both links
+  via `absURL`), the respondent's add/edit notification (the `Notify`
+  opt-in, the organizer's own admin-link answer excluded); always
+  plain-text, localized in the submitter's locale (`email.*` keys),
+  async (a goroutine, 10 s) — a dead relay is logged, never
+  surfaced, and never blocks the request. The relay's password
+  persists to the 0600 `kiusan.yaml` like the CSRF secret. Dev: the
+  relay is configured in that same file (its `smtp:` block, the
+  devcontainer's README documents the flow) — the earlier
+  `dev.env` + `runArgs --env-file` wiring is gone: `docker run`
+  resolves the file host-side *before* the container exists, and
+  Zed's devcontainer runner has no pre-create hook (it ignores the
+  spec's `onBuild` pre-build), so a gitignored file can never survive
+  a fresh setup.

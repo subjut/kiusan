@@ -16,6 +16,8 @@ func clearKiusanEnv(t *testing.T) {
 		"KIUSAN_DATA_DIR", "KIUSAN_PORT", "KIUSAN_BASE_URL", "KIUSAN_DEV",
 		"KIUSAN_SECRET", "KIUSAN_FINISHED_TTL", "KIUSAN_STORE", "KIUSAN_DB_HOST", "KIUSAN_DB_PORT",
 		"KIUSAN_DB_USER", "KIUSAN_DB_PASSWORD", "KIUSAN_DB_NAME", "KIUSAN_DB_SSLMODE",
+		"KIUSAN_SMTP_HOST", "KIUSAN_SMTP_PORT", "KIUSAN_SMTP_USER", "KIUSAN_SMTP_PASSWORD",
+		"KIUSAN_SMTP_FROM", "KIUSAN_SMTP_SSL",
 	} {
 		t.Setenv(k, "")
 	}
@@ -37,6 +39,11 @@ func TestConfigDefaults(t *testing.T) {
 		c.DBName != "meetings.db" || c.DBSSLMode != "disable" ||
 		c.DevMode || c.BaseURL != "" || c.SecureCookies || c.FinishedTTL != 6 {
 		t.Fatalf("unexpected defaults: %+v", c)
+	}
+	// The mail relay's built-in defaults fill in while the feature stays
+	// off (no host, no from).
+	if c.SMTPPort != 587 || c.SMTPSSL != "starttls" || c.SMTPHost != "" || c.SMTPFrom != "" || c.smtpConfigured() {
+		t.Fatalf("unexpected smtp defaults: %+v", c)
 	}
 	if c.Secret == "" {
 		t.Fatal("expected a generated secret")
@@ -293,6 +300,84 @@ func TestConfigErrors(t *testing.T) {
 	}
 	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "parsing") {
 		t.Fatalf("malformed config file: err = %v", err)
+	}
+}
+
+// TestConfigSMTP pins the mail relay's keys: the env > file > default
+// resolution (the 587 + starttls built-ins), the write-back to the
+// config file, the configured gate (host + from), and the fail-fast
+// validation of the port and the transport mode (env and file).
+func TestConfigSMTP(t *testing.T) {
+	t.Chdir(t.TempDir())
+	clearKiusanEnv(t)
+
+	// File layer: the relay's parts resolve from the config file.
+	file := "smtp:\n" +
+		"  host: file-smtp.example\n" +
+		"  port: 465\n" +
+		"  user: fileuser\n" +
+		"  password: filepass\n" +
+		"  from: file@example.com\n" +
+		"  ssl: implicit\n"
+	if err := os.WriteFile("kiusan.yaml", []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if c.SMTPHost != "file-smtp.example" || c.SMTPPort != 465 || c.SMTPUser != "fileuser" ||
+		c.SMTPPassword != "filepass" || c.SMTPFrom != "file@example.com" || c.SMTPSSL != "implicit" {
+		t.Fatalf("smtp file values: %+v", c)
+	}
+	if !c.smtpConfigured() {
+		t.Fatal("smtpConfigured: want true for host + from")
+	}
+
+	// Env layer: the env overwrites host, from, and the port; the file's
+	// other values survive, and the merge is written back to the file.
+	t.Setenv("KIUSAN_SMTP_HOST", "env-smtp.example")
+	t.Setenv("KIUSAN_SMTP_PORT", "588")
+	t.Setenv("KIUSAN_SMTP_FROM", "env@example.com")
+	c, err = loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig (env): %v", err)
+	}
+	if c.SMTPHost != "env-smtp.example" || c.SMTPPort != 588 || c.SMTPFrom != "env@example.com" ||
+		c.SMTPUser != "fileuser" || c.SMTPSSL != "implicit" {
+		t.Fatalf("smtp env precedence: %+v", c)
+	}
+	b, err := os.ReadFile("kiusan.yaml")
+	if err != nil {
+		t.Fatalf("reading the rewritten config file: %v", err)
+	}
+	fb := string(b)
+	for _, want := range []string{"host: env-smtp.example", "port: 588", "from: env@example.com", "user: fileuser", "ssl: implicit"} {
+		if !strings.Contains(fb, want) {
+			t.Fatalf("config file after load missing %q:\n%s", want, fb)
+		}
+	}
+	if strings.Contains(fb, "file-smtp.example") || strings.Contains(fb, "465") {
+		t.Fatalf("config file still carries the overwritten values:\n%s", fb)
+	}
+
+	// Validation: a malformed transport mode and an out-of-range port are
+	// startup errors, in the env and in the file.
+	t.Setenv("KIUSAN_SMTP_SSL", "tls")
+	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "KIUSAN_SMTP_SSL") {
+		t.Fatalf("bad ssl mode: err = %v, want one naming KIUSAN_SMTP_SSL", err)
+	}
+	t.Setenv("KIUSAN_SMTP_SSL", "")
+	t.Setenv("KIUSAN_SMTP_PORT", "70000")
+	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "KIUSAN_SMTP_PORT") {
+		t.Fatalf("out-of-range port: err = %v", err)
+	}
+	t.Setenv("KIUSAN_SMTP_PORT", "")
+	if err := os.WriteFile("kiusan.yaml", []byte("smtp:\n  ssl: bogus\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "smtp.ssl") {
+		t.Fatalf("bad file ssl mode: err = %v, want one naming smtp.ssl", err)
 	}
 }
 

@@ -35,6 +35,7 @@ func voteFormHandler(c fiber.Ctx) error {
 		VoteForm: &voteForm{
 			formBase: formBase{
 				FormTitleKey: "form.voteCreateTitle",
+				EmailEnabled: cfg.smtpConfigured(),
 				DefaultExp:   now.UTC().AddDate(0, 3, 0).Format("2006-01-02"),
 				MinExp:       now.UTC().Format("2006-01-02"),
 				SubmitLabel:  translator.MustLocalize(c, "form.submit"),
@@ -60,6 +61,8 @@ func voteFormEditHandler(c fiber.Ctx) error {
 			formBase: formBase{
 				Title:        v.Title,
 				Email:        v.Email,
+				Notify:       v.Notify,
+				EmailEnabled: cfg.smtpConfigured(),
 				Description:  v.Description,
 				HideUsers:    v.HideUsers,
 				FormTitleKey: "form.voteEditTitle",
@@ -94,6 +97,15 @@ func voteFormPostHandler(c fiber.Ctx) error {
 	v.SingleChoice = c.FormValue("single-choice") != ""
 	v.MustAnswer = c.FormValue("must-answer") != ""
 	v.HideTotals = c.FormValue("hide-totals") != ""
+	v.Notify = c.FormValue("notify-email") != ""
+
+	// The contact email stays optional; a non-empty value must be a
+	// syntactically valid address.
+	v.Email = strings.TrimSpace(v.Email)
+	if !validEmailAddr(v.Email) {
+		return sendErr(c, 400, "Email address is malformed")
+	}
+
 	v.VoteType = strings.TrimSpace(c.FormValue("votetype"))
 	switch v.VoteType {
 	case database.VoteTypeYes, database.VoteTypeYesNo, database.VoteTypeYesMaybeNo, database.VoteTypeFreeText:
@@ -201,7 +213,13 @@ func voteFormPostHandler(c fiber.Ctx) error {
 		saved, err := saveVote(editKey, true, func(vote *database.Vote) {
 			vote.Title = v.Title
 			vote.Description = v.Description
-			vote.Email = v.Email
+			// The email fields render only while the relay is configured;
+			// while it is off the form carries no email field, so the stored
+			// value (and the stored notify flag) stays as is.
+			if cfg.smtpConfigured() {
+				vote.Email = v.Email
+				vote.Notify = v.Notify
+			}
 			vote.HideUsers = v.HideUsers
 			vote.SingleChoice = v.SingleChoice
 			vote.MustAnswer = v.MustAnswer
@@ -231,6 +249,12 @@ func voteFormPostHandler(c fiber.Ctx) error {
 				log.Printf("vote: dropping detached option images: %v", err)
 			}
 		}
+		// The confirmation goes out while the edit adds or changes the
+		// contact address (old carries the pre-edit value).
+		if v.Email != "" && v.Email != old.Email {
+			sendMail(confirmMail(c, "email.kindVote", saved.Title,
+				absURL(c, "/vote/"+saved.Key), absURL(c, "/vote/"+saved.AdminKey), v.Email))
+		}
 		return c.Redirect().To("/vote/" + saved.AdminKey)
 	}
 
@@ -241,6 +265,10 @@ func voteFormPostHandler(c fiber.Ctx) error {
 	v.Choices = choices
 	if _, err := db.CreateVote(&v); err != nil {
 		return sendInternal(c, err)
+	}
+	if v.Email != "" {
+		sendMail(confirmMail(c, "email.kindVote", v.Title,
+			absURL(c, "/vote/"+v.Key), absURL(c, "/vote/"+v.AdminKey), v.Email))
 	}
 	return c.Redirect().To("/vote/" + v.AdminKey)
 }

@@ -62,6 +62,11 @@ type pollOps[T any] struct {
 	// save is the compare-and-set round trip; purge deletes the row.
 	save  func(key string, byAdmin bool, mutate func(T)) (T, error)
 	purge func(e T) error
+
+	// notifyMail builds this table's "a respondent answered" notification
+	// (a zero target while the entity's notify flag, email, or the relay
+	// carry no mail); updated distinguishes an edit from the first answer.
+	notifyMail func(c fiber.Ctx, e T, name string, updated bool) mailTarget
 }
 
 // The route handlers: each returns the generic handler bound to this
@@ -100,7 +105,7 @@ func answerPost[T any](o *pollOps[T], c fiber.Ctx) error {
 	if !isFormPost(c) {
 		return c.Status(415).SendString("Unsupported content type")
 	}
-	e, _, err := o.resolve(c.Params("+"))
+	e, isAdmin, err := o.resolve(c.Params("+"))
 	if err != nil {
 		return sendInternal(c, err)
 	}
@@ -122,10 +127,20 @@ func answerPost[T any](o *pollOps[T], c fiber.Ctx) error {
 	if msg != "" {
 		return c.Status(400).SendString(msg)
 	}
+	// The identity's pre-existing answer distinguishes an edit from a
+	// first answer (the notification's wording).
+	wasAnswer := o.hasAns(e, identity)
 	if _, err := o.save(o.keyOf(e), false, func(e T) {
 		o.upsert(e, identity, name, data, time.Now())
 	}); err != nil {
 		return saveError(c, err)
+	}
+	// The respondent's answer earns a notification while the entity asks
+	// for them — the organizer's own answer (the admin link) does not.
+	if !isAdmin {
+		if t := o.notifyMail(c, e, name, wasAnswer); t.to != "" {
+			sendMail(t)
+		}
 	}
 	return c.Redirect().To(o.base + "/" + c.Params("+"))
 }
@@ -385,6 +400,9 @@ var meetOps = &pollOps[*database.Meeting]{
 	},
 	save:  saveMeeting,
 	purge: func(m *database.Meeting) error { return db.Delete(m.Key) },
+	notifyMail: func(c fiber.Ctx, m *database.Meeting, name string, updated bool) mailTarget {
+		return notifyAnswerMail(c, m.Email, m.Notify, m.Title, absURL(c, "/meet/"+m.AdminKey), name, updated)
+	},
 }
 
 // voteOps drives the vote's answers table.
@@ -439,4 +457,7 @@ var voteOps = &pollOps[*database.Vote]{
 	},
 	save:  saveVote,
 	purge: func(v *database.Vote) error { return db.DeleteVote(v.Key) },
+	notifyMail: func(c fiber.Ctx, v *database.Vote, name string, updated bool) mailTarget {
+		return notifyAnswerMail(c, v.Email, v.Notify, v.Title, absURL(c, "/vote/"+v.AdminKey), name, updated)
+	},
 }

@@ -185,7 +185,11 @@ type Vote struct {
 	Title       string `gorm:"not null"`
 	Description string `gorm:"not null"`
 	Email       string `gorm:"not null"`
-	HideUsers   bool   `gorm:"not null;default:false"`
+	// Notify switches on the answer notifications: while set, the
+	// admin's Email gets a mail for every answer a respondent adds or
+	// edits (the organizer's own admin-link answer is excluded).
+	Notify    bool `gorm:"not null;default:false"`
+	HideUsers bool `gorm:"not null;default:false"`
 	// SingleChoice limits a voter to one "y" mark (mark mode) or one
 	// non-empty note (free-text mode). It is only valid with the yes and
 	// freetext types — a voter who may pick only one option can neither

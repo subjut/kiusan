@@ -18,6 +18,20 @@ In VS Code, run **Dev Containers: Reopen in Container** from the command palette
 - **`KIUSAN_SECRET`** is set to a fixed development value. Without it, the app picks a random secret on every start, which invalidates the
   CSRF tokens of any page that is already open after a restart. The hardcoded value is fine for local use; set a real one if you share the container.
 
+## The SMTP relay (`kiusan.yaml`)
+
+The mail feature is configured in the app's own config file: run `go run .` once in the container's terminal — the app creates `./kiusan.yaml` (0600, gitignored) — and fill in its `smtp:` block for the [mail feature](../INSTALLATION.md#email)
+
+```yaml
+smtp:
+  host: smtp.example.com
+  port: 587
+  user: you@example.com
+  password: <app password>
+  from: you@example.com
+  ssl: starttls
+```
+
 ## Running the app
 
 ```sh

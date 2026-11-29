@@ -1,6 +1,6 @@
 <div class="container" data-tz="{{.Meet.Tz}}">
 	<h2>{{.Meet.Title}}</h2>
-	<p class="meta"><span data-i18n="meet.timezone">{{.T "meet.timezone"}}</span>: <span class="tz-name" data-base="{{.Meet.TzName}}">{{.Meet.TzName}}</span> &middot; <span data-i18n="meet.endsLabel">{{.T "meet.endsLabel"}}</span> <span class="f-date" data-slot="{{.Meet.EndsKey}}" data-style="medium">{{.Meet.Ends}}</span> &middot; <span data-i18n="meet.deletesLabel">{{.T "meet.deletesLabel"}}</span> <span class="f-date" data-slot="{{.Meet.DeletesKey}}" data-style="medium">{{.Meet.Deletes}}</span>{{if .Meet.Email}} &middot; {{.Meet.Email}}{{end}}</p>
+	<p class="meta"><span data-i18n="meet.timezone">{{.T "meet.timezone"}}</span>: <span class="tz-name" data-base="{{.Meet.TzName}}">{{.Meet.TzName}}</span> &middot; <span data-i18n="meet.endsLabel">{{.T "meet.endsLabel"}}</span> <span class="f-date" data-slot="{{.Meet.EndsKey}}" data-style="medium">{{.Meet.Ends}}</span> &middot; <span data-i18n="meet.deletesLabel">{{.T "meet.deletesLabel"}}</span> <span class="f-date" data-slot="{{.Meet.DeletesKey}}" data-style="medium">{{.Meet.Deletes}}</span>{{if and .SmtpOn .Meet.Email}} &middot; {{.Meet.Email}}{{end}}</p>
 
 	{{template "partials/links" .Meet}}
 

@@ -321,6 +321,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	// The mail feature's state on every start, so a misconfigured relay
+	// (or a missing one) is obvious in the journal.
+	if cfg.smtpConfigured() {
+		log.Printf("mail: configured (%s:%d, %s)", cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPSSL)
+		if cfg.SMTPUser == "" {
+			log.Printf("mail: no SMTP user set — sends will be unauthenticated and most relays will reject them")
+		}
+	} else {
+		log.Printf("mail: not configured")
+	}
 
 	// Open the storage backend selected by KIUSAN_STORE; the DSN is built
 	// from the config's db parts (Config.dsn) — there is no KIUSAN_DSN.

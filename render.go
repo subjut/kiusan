@@ -39,6 +39,11 @@ type pageData struct {
 	// shown in the footer of every page, filled by renderPage.
 	Version string
 
+	// SmtpOn: the mail feature's state (the relay configured, see
+	// config.go) — the forms' email fields and the pages' contact-email
+	// display render only while it is set, filled by renderPage.
+	SmtpOn bool
+
 	// The page's own data (defined in the page's file).
 	Meet     *meetingPage
 	Vote     *votePage
@@ -50,8 +55,13 @@ type pageData struct {
 // contact, description, hide-users, end date); both form pages embed it,
 // and the templates reach its fields promoted ({{.MeetForm.Title}}).
 type formBase struct {
-	Title        string
-	Email        string
+	Title string
+	Email string
+	// Notify is the answer-notification opt-in (the checkbox below the
+	// email field); EmailEnabled gates the whole email block (field +
+	// hint + checkbox) on the relay's configuration.
+	Notify       bool
+	EmailEnabled bool
 	Description  string
 	HideUsers    bool
 	Expiry       string
@@ -185,6 +195,7 @@ func renderPage(c fiber.Ctx, page, titleKey, titleSuffix string, d *pageData) er
 	d.LocaleOptions = localeOptions
 	d.ThemeClass = themeClass(c)
 	d.Version = Version
+	d.SmtpOn = cfg.smtpConfigured()
 	return c.Render(page, d, "layouts/home")
 }
 

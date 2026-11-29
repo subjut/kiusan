@@ -1,0 +1,51 @@
+services:
+  kiusan:
+    image: ghcr.io/subjut/kiusan:latest
+    ports:
+      - "8080:8080"
+    environment:
+      # Public origin of the installation (while set in the .env file next
+      # to this compose file, that value wins):
+      KIUSAN_BASE_URL: ${KIUSAN_BASE_URL:-}
+      # The mail backend — values come from the `.env` file next to this
+      # compose file while set, else the fallbacks below (empty host +
+      # sender leave the mail feature off):
+      # KIUSAN_SMTP_HOST: ${KIUSAN_SMTP_HOST:-}
+      # KIUSAN_SMTP_PORT: ${KIUSAN_SMTP_PORT:-587}
+      # KIUSAN_SMTP_USER: ${KIUSAN_SMTP_USER:-}
+      # KIUSAN_SMTP_PASSWORD: ${KIUSAN_SMTP_PASSWORD:-}
+      # KIUSAN_SMTP_FROM: ${KIUSAN_SMTP_FROM:-}
+      # KIUSAN_SMTP_SSL: ${KIUSAN_SMTP_SSL:-starttls}
+      # Run the app as a host user's id:gid so a bind-mounted data dir
+      # doesn't run into permission issues (active while uncommented):
+      # KIUSAN_UID: ${KIUSAN_UID:-1000}
+      # KIUSAN_GID: ${KIUSAN_GID:-1000}
+      # Switch off the embedded sqlite for an external postgres by
+      # uncommenting the db service below and these lines:
+      # KIUSAN_STORE: ${KIUSAN_STORE:-postgres}
+      # KIUSAN_DB_HOST: ${KIUSAN_DB_HOST:-db}
+      # KIUSAN_DB_PORT: ${KIUSAN_DB_PORT:-5432}
+      # KIUSAN_DB_USER: ${KIUSAN_DB_USER:-kiusan}
+      # KIUSAN_DB_PASSWORD: ${KIUSAN_DB_PASSWORD:-secret}
+      # KIUSAN_DB_NAME: ${KIUSAN_DB_NAME:-kiusan}
+      # KIUSAN_DB_SSLMODE: ${KIUSAN_DB_SSLMODE:-disable}
+    volumes:
+      - data:/data
+    restart: unless-stopped
+    # Uncomment together with the db service:
+    # depends_on:
+    #   - db
+
+  # Optional external postgres (uncomment to switch off embedded sqlite):
+  # db:
+  #   image: postgres:17-alpine
+  #   environment:
+  #     POSTGRES_USER: ${KIUSAN_DB_USER:-kiusan}
+  #     POSTGRES_PASSWORD: ${KIUSAN_DB_PASSWORD:-secret}
+  #     POSTGRES_DB: ${KIUSAN_DB_NAME:-kiusan}
+  #   volumes:
+  #     - pgdata:/var/lib/postgresql/data
+
+volumes:
+  data:
+  # pgdata:

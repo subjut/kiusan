@@ -9,3 +9,7 @@ meetings.db
 test.db
 kiusan.yaml
 jstest/node_modules
+# the docker/ build files (only the Dockerfile + entrypoint.sh are needed)
+docker/docker-compose.yml
+docker/.env.example
+docker/.env

@@ -52,6 +52,14 @@ export default defineConfig({
       KIUSAN_SECRET: "e2e-only-secret",
       // The seed file name in the data dir (the sqlite file the app reads).
       KIUSAN_DB_NAME: "test.db",
+      // A dummy SMTP relay: the forms' email fields render only while a
+      // relay is configured, and the specs fill them. The test server's
+      // sends just log a refused connection — the mail feature never
+      // blocks a request.
+      KIUSAN_SMTP_HOST: "127.0.0.1",
+      KIUSAN_SMTP_PORT: "1025",
+      KIUSAN_SMTP_FROM: "e2e@kiusan.test",
+      KIUSAN_SMTP_SSL: "insecure",
     },
   },
 });

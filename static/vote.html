@@ -1,6 +1,6 @@
 <div class="container" data-tz="UTC">
 	<h2>{{.Vote.Title}}</h2>
-	<p class="meta"><span data-i18n="{{.Vote.ModeKey}}">{{.T .Vote.ModeKey}}</span> &middot; <span data-i18n="meet.endsLabel">{{.T "meet.endsLabel"}}</span> <span class="f-date" data-slot="{{.Vote.EndsKey}}" data-style="medium">{{.Vote.Ends}}</span> &middot; <span data-i18n="meet.deletesLabel">{{.T "meet.deletesLabel"}}</span> <span class="f-date" data-slot="{{.Vote.DeletesKey}}" data-style="medium">{{.Vote.Deletes}}</span>{{if .Vote.Email}} &middot; {{.Vote.Email}}{{end}}</p>
+	<p class="meta"><span data-i18n="{{.Vote.ModeKey}}">{{.T .Vote.ModeKey}}</span> &middot; <span data-i18n="meet.endsLabel">{{.T "meet.endsLabel"}}</span> <span class="f-date" data-slot="{{.Vote.EndsKey}}" data-style="medium">{{.Vote.Ends}}</span> &middot; <span data-i18n="meet.deletesLabel">{{.T "meet.deletesLabel"}}</span> <span class="f-date" data-slot="{{.Vote.DeletesKey}}" data-style="medium">{{.Vote.Deletes}}</span>{{if and .SmtpOn .Vote.Email}} &middot; {{.Vote.Email}}{{end}}</p>
 
 	{{template "partials/links" .Vote}}
 

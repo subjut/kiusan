@@ -12,3 +12,5 @@ e2e/playwright-report
 coverage.out
 # server config file
 kiusan.yaml
+# runtime env files (e.g. the compose sibling)
+.env

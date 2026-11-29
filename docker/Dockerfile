@@ -10,7 +10,7 @@ RUN addgroup -S -g 1000 kiusan
 RUN adduser -S -u 1000 -G kiusan kiusan
 RUN apk add --no-cache ca-certificates gosu
 COPY --from=build /out/kiusan /usr/local/bin/kiusan
-COPY entrypoint.sh /entrypoint.sh
+COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh
 ENV KIUSAN_DATA_DIR=/data
 WORKDIR /data

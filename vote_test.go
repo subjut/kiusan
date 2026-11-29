@@ -26,6 +26,9 @@ func postVoteForm(t *testing.T, app *fiber.App, form string) (*http.Response, er
 
 func TestVoteFormRender(t *testing.T) {
 	withStore(t, "sqlite", ":memory:")
+	// The email block (and the notify checkbox) renders only while the
+	// relay is configured.
+	withSMTPOn(t)
 	app := newTestApp(t)
 
 	r, err := app.Test(httptest.NewRequest(http.MethodGet, "/vote-form", nil))
@@ -162,6 +165,9 @@ func TestVoteFormValidation(t *testing.T) {
 
 func TestVoteFormEdit(t *testing.T) {
 	withStore(t, "sqlite", ":memory:")
+	// The prefilled email input renders only while the relay is
+	// configured.
+	withSMTPOn(t)
 	app := newTestApp(t)
 
 	// Create a vote first.

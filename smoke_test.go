@@ -85,7 +85,17 @@ func testEndDate(loc *time.Location) (string, time.Time) {
 // runSmokeSuite walks the request lifecycle in-process (no network): page
 // rendering, static serving, the 404 fallthrough, and a full meeting
 // create -> redirect -> read round trip.
+
 func runSmokeSuite(t *testing.T) {
+
+	// The poll's contact email only renders on the page while the mail
+
+	// relay is configured (see TestMailHiddenWhileRelayOff for the
+
+	// unconfigured side).
+
+	withSMTPOn(t)
+
 	app := newTestApp(t)
 
 	body := func(r *http.Response) string {

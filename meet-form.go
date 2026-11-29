@@ -34,6 +34,7 @@ func meetFormHandler(c fiber.Ctx) error {
 		MeetForm: &meetingForm{
 			formBase: formBase{
 				FormTitleKey: "form.createTitle",
+				EmailEnabled: cfg.smtpConfigured(),
 				DefaultExp:   now.UTC().AddDate(0, 3, 0).Format("2006-01-02"),
 				MinExp:       now.UTC().Format("2006-01-02"),
 				SubmitLabel:  translator.MustLocalize(c, "form.submit"),
@@ -86,6 +87,8 @@ func meetFormEditHandler(c fiber.Ctx) error {
 			formBase: formBase{
 				Title:        m.Title,
 				Email:        m.Email,
+				Notify:       m.Notify,
+				EmailEnabled: cfg.smtpConfigured(),
 				Description:  m.Description,
 				HideUsers:    m.HideUsers,
 				FormTitleKey: "form.editTitle",
@@ -144,6 +147,14 @@ func meetFormPostHandler(c fiber.Ctx) error {
 	// have to satisfy the struct binder.
 	form.HideUsers = c.FormValue("hide-users") != ""
 	form.SingleSignup = c.FormValue("single-signup") != ""
+	form.Notify = c.FormValue("notify-email") != ""
+
+	// The contact email stays optional; a non-empty value must be a
+	// syntactically valid address.
+	form.Email = strings.TrimSpace(form.Email)
+	if !validEmailAddr(form.Email) {
+		return sendErr(c, 400, "Email address is malformed")
+	}
 
 	// Timezone the meeting's dates/times are authored and displayed in;
 	// optional, an empty value renders as UTC.
@@ -205,7 +216,9 @@ func meetFormPostHandler(c fiber.Ctx) error {
 	//// update in place or create
 	if editKey := strings.TrimSpace(c.FormValue("meetingkey")); editKey != "" {
 		// Admin link only: the user link is public and must not unlock
-		// poll editing.
+		// poll editing. oldEmail is captured in the save (the stored poll's
+		// pre-edit value) so the confirmation can compare after it.
+		var oldEmail string
 		saved, err := saveMeeting(editKey, true, func(m *database.Meeting) {
 			// Enabling single-signup on a poll that already collects answers
 			// invalidates every multi-slot answer: wipe all respondents
@@ -219,9 +232,16 @@ func meetFormPostHandler(c fiber.Ctx) error {
 				m.Answers = nil
 				m.FinalSlots = nil
 			}
+			oldEmail = m.Email
 			m.Title = form.Title
 			m.Description = form.Description
-			m.Email = form.Email
+			// The email fields render only while the relay is configured;
+			// while it is off the form carries no email field, so the stored
+			// value (and the stored notify flag) stays as is.
+			if cfg.smtpConfigured() {
+				m.Email = form.Email
+				m.Notify = form.Notify
+			}
 			m.HideUsers = form.HideUsers
 			m.SingleSignup = form.SingleSignup
 			m.TimeZone = form.TimeZone
@@ -233,12 +253,22 @@ func meetFormPostHandler(c fiber.Ctx) error {
 		if err != nil {
 			return saveError(c, err)
 		}
+		// The confirmation goes out while the edit adds or changes the
+		// contact address.
+		if form.Email != "" && form.Email != oldEmail {
+			sendMail(confirmMail(c, "email.kindMeeting", saved.Title,
+				absURL(c, "/meet/"+saved.Key), absURL(c, "/meet/"+saved.AdminKey), form.Email))
+		}
 		// Both links survive the edit; back to the admin page.
 		return c.Redirect().To("/meet/" + saved.AdminKey)
 	}
 
 	if _, err := db.Create(form); err != nil {
 		return sendInternal(c, err)
+	}
+	if form.Email != "" {
+		sendMail(confirmMail(c, "email.kindMeeting", form.Title,
+			absURL(c, "/meet/"+form.Key), absURL(c, "/meet/"+form.AdminKey), form.Email))
 	}
 	// New poll: straight to its admin page, where both links live.
 	return c.Redirect().To("/meet/" + form.AdminKey)

@@ -7,11 +7,18 @@
 			<input type="text" id="title" name="title" value="{{.VoteForm.Title}}" maxlength="100" required>
 			<span class="char-count" id="title-count"></span>
 		</div>
+		{{if .VoteForm.EmailEnabled}}
 		<div class="form-field">
 			<label for="email" data-i18n="form.email">{{.T "form.email"}}</label>
-			<input type="text" id="email" name="email" value="{{.VoteForm.Email}}" maxlength="256">
+			<input type="email" id="email" name="email" value="{{.VoteForm.Email}}" maxlength="256">
 			<span class="char-count" id="email-count"></span>
+			<p class="form-note" data-i18n="form.emailHint">{{.T "form.emailHint"}}</p>
 		</div>
+		<div class="form-field">
+			<input type="checkbox" id="notify-email" name="notify-email" value="true"{{if .VoteForm.Notify}} checked{{end}}>
+			<label for="notify-email" data-i18n="form.notifyEmail">{{.T "form.notifyEmail"}}</label>
+		</div>
+		{{end}}
 		<div class="form-field">
 			<label for="description" data-i18n="form.description">{{.T "form.description"}}</label>
 			<textarea id="description" name="description" rows="5" cols="40" maxlength="5000">{{.VoteForm.Description}}</textarea>
