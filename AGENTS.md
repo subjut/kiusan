@@ -100,9 +100,11 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   sqlite file (six answer tables at every defined size cap — two 100-slot
   meetings x 100/50 respondents, four 20-option votes covering all voting
   types — 50-year end dates; it prints each table's admin + user links);
-  run the server on it with `KIUSAN_DB_NAME=test.db go run .` (the
-  sqlite data file is `$KIUSAN_DATA_DIR/<db.name>`, default
-  `./meetings.db`).
+  the seed is **committed** (deliberately not gitignored) so a dev can run
+  the size-capped tables without generating them — re-running the tool
+  overwrites the file; run the server on it with
+  `KIUSAN_DB_NAME=test.db go run .` (the sqlite data file is
+  `$KIUSAN_DATA_DIR/<db.name>`, default `./meetings.db`).
 - Configuration: every key resolves env (`KIUSAN_*`) > the config file
   (`$KIUSAN_DATA_DIR/kiusan.yaml`) > the built-in default. The file
   mirrors the effective settings: on every start, values given via env
@@ -220,7 +222,9 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   the legacy nil-stamp fallback, calendar-month arithmetic), and `helpers_test.go`
   table-driven unit tests for the pure helpers (`rowMax`, `slotKey`,
   `parseEndDate` / `endOf`, `matchLang`, `csrfToken`, `absURL`,
-  `isFormPost`, `validVoteMark`, `assignChoiceIDs`, `pruneVoteAnswers`,
+  `isFormPost`, `validVoteMark`, `assignChoiceIDs`,
+  `voteChoiceImageIDs` / `anyRowHasImage` / `diffImageIDs` (the
+  image-ownership helpers), `pruneVoteAnswers`,
   `zoneLabel`, `offsetLabel` / `zoneOptionLabel` (the dropdown labels),
   `collectMarks` / `collectVoteAnswers` through a live form ctx via
   `probeForm`, `toggleFinalSlot` / `pruneFinalSlots`,
@@ -561,8 +565,10 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   black in the opaque JPEG output), `encodeJPEG` (quality 80; the
   encoder can't fail for the pipeline's formats, so the error is
   dropped). The blank decoder imports (`image/png`, `image/gif`,
-  `golang.org/x/image/webp`) make the formats the form's file input
-  accepts all decodable.
+  `golang.org/x/image/webp`) + the `image/jpeg` encode import make every
+  `accept`ed format decodable except `image/bmp` — the `accept` lists it
+  too, but no decoder exists, so a force-picked BMP is rejected
+  `not_image`.
 - `mail.go` — the mail backend (the external SMTP relay, on
   `wneessen/go-mail v0.8.2` — the go.mod's `go` line is at 1.26.10 for
   it): `mailTarget` (the recipient + localized subject/body; a zero
@@ -752,8 +758,8 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   plus `static/css/`, `static/js/` (the `dater.js` calendar/chip picker
   widget (locale-aware labels via `locale.js`; keeps the form's submit
   button disabled until at least one date is selected and flashes the
-  `date-hint` — a `p.must-hint` under the date picker, new `form.dateHint`
-  key — when the greyed submit is clicked, the vote page's must-answer
+  `date-hint` — a `p.must-hint` under the date picker (`form.dateHint`
+  key) — when the greyed submit is clicked, the vote page's must-answer
   pattern; the submit `:disabled` rule covers `input[type=submit]` too,
   whose `pointer-events: none` lets the click land on the form for the
   hit-test), `poll.js` — the poll
@@ -800,7 +806,7 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   vote),
   `locale.js` — browser-locale date display: rewrites the
   server-rendered date labels (kept as the no-JS fallback) in the
-  the viewer's locale and owns the site-header Display dropdown
+  viewer's locale and owns the site-header Display dropdown
   (`partials/locale-select.html` — the selected option is always the
   effective UI language, the select's `data-implicit` attribute
   carries the cookie-less `Accept-Language` language; see Gotchas →
@@ -874,6 +880,10 @@ N, choiceIDN)` triples — a row is present while it carries a label,
 - `VERSION` — the release version (semver, one line, e.g. `0.5.0`),
   the single file a release bump edits; embedded via `go:embed` by
   `version.go` (the same idiom as `data/timezones.txt`).
+- Root docs: `README.md` (the project intro), `INSTALLATION.md` (the
+  user-facing setup guide — Docker, manual build, configuration, email,
+  database backends; the devcontainer's README links to its email
+  section), `LICENSE`.
 - `data/timezones.txt` — the IANA zones offered in the form's timezone
   select (a curated list, grouped by UTC offset for maintainers: the 1-2
   most important zones per offset per region, plus UTC; `#` lines are
@@ -980,8 +990,9 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   (100-char titles, 256-char emails, 5000-char descriptions, 100-char
   option labels, 150-char notes, 50-char names) and a deterministic
   `rand`-seeded mark/notes distribution (slot/option 1 is all-marked,
-  option 2 unanswered — both totals edge cases). Re-running overwrites
-  the file (gitignored).
+  option 2 unanswered — both totals edge cases). The produced `test.db`
+  is committed (deliberately not gitignored — devs run the size-capped
+  tables without generating them); re-running the tool overwrites it.
 - Root test files: `smoke_test.go` (the shared `withStore` /
   `newTestApp` / `postForm` helpers + `futureEnd` / `testEndDate`),
   `htmltest_test.go` (the parser-based page assertions, see Commands →
@@ -997,12 +1008,12 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   (the project's steering history across agent sessions); entries are
   appended automatically per prompt (see Conventions).
 - `meetings.db` — the default runtime data file in the working directory
-  (sqlite; gitignored); `test.db` — the generated seed test database
-  (same treatment, see Commands → Test database).
+  (sqlite; gitignored); `test.db` — the committed seed test database
+  (deliberately *not* gitignored, see Commands → Test database).
 
 ## Conventions
 
-- Go 1.26+ toolchain (go.mod declares `go 1.26.0`, required by the Fiber v3
+- Go 1.26+ toolchain (go.mod declares `go 1.26.10`, required by the Fiber v3
   and template dependencies). Don't use stdlib or dependency features newer
   than that without bumping go.mod.
 - All storage goes through the `db` global (`store.Store`); handlers
@@ -1174,7 +1185,6 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   the cookie the media query follows the system setting (the default);
   `static/js/theme.js` (loaded in `partials/head.html`) then follows
   live system changes while no cookie is set, and the header toggle
-  the header toggle
   (`partials/theme-toggle.html`, beside the locale select) flips the
   theme, mirrors it onto the same classes, and persists it to the
   cookie. The toggle's icon is one fixed symbol (sun top-left,
@@ -1250,7 +1260,9 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   never reach the log.
 - **Expiry**: `Expires` is end-of-day (23:59:59) in the meeting's
   timezone; the form's `enddate` is optional and defaults to three
-  months, so every poll has one. An ended poll answers with 410, mints
+  months, so every poll has one — `parseEndDate` rejects a past date and
+  a date more than five years out ("End date is too far in the
+  future"), so the horizon is bounded. An ended poll answers with 410, mints
   no new identity cookie, and hides the form — but the admin page keeps
   its edit button, so the organizer can prolong the poll and reopen
   answering.
@@ -1474,8 +1486,8 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   — decoding one costs up to a couple of GiB of RGBA) is rejected
   `too_big` *before* the full decode; anything the decoders can't read
   is `not_image` (the blank `image/png` / `image/gif` /
-  `golang.org/x/image/webp` imports make the form's accepted formats
-  all decodable). The per-file outcomes come back as a JSON array in
+  `golang.org/x/image/webp` imports cover every `accept`ed format except
+  `image/bmp`, which has no decoder). The per-file outcomes come back as a JSON array in
   file order (`imageResult`: `id` + source `w`/`h`, or the `err` code)
   and the form maps the codes onto localized messages. On success the
   upload is resized *shrink-only* into the two stored sizes (256px
