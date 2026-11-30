@@ -304,26 +304,23 @@
 			preview.textContent = t("dater.previewEmpty");
 			return;
 		}
-		var timed = 0, midnights = 0;
+		var total = 0;
 		var lines = [];
 		for (var i = 0; i < ds.length; i++) {
 			var d = ds[i];
 			var ts = sorted(dateTimes[d]);
 			if (ts.length === 0) {
-				midnights++;
+				total++;
 				lines.push("<p><b>" + chipDate(d) + "</b> — " +
 					t("dater.previewMidnight") + "</p>");
 			} else {
-				timed += ts.length;
+				total += ts.length;
 				lines.push("<p><b>" + chipDate(d) + "</b> — " +
 					ts.map(timeLabel).join(", ") + "</p>");
 			}
 		}
 		var html = lines.join("");
-		var key = midnights ? "dater.previewSummary"
-			: "dater.previewSummaryNoMidnight";
-		html += "<p>" + fill(t(key),
-			{ timed: timed, midnight: midnights, total: timed + midnights }) +
+		html += "<p>" + fill(t("dater.previewTotal"), { total: total }) +
 			"</p>";
 		preview.innerHTML = html;
 	}

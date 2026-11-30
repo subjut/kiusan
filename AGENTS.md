@@ -41,7 +41,7 @@ Feature state (see `static/index.html`):
   content rules carry a slot: a single-signup poll's viewer gets their
   own marked slot (the identity cookie is read, not minted), a closed
   regular poll's finals are public — zero-length events in the poll's
-  zone (midnight slots all-day), named from the title's slug.
+  zone (date-only slots all-day), named from the title's slug.
 - "Vote on Something" — implemented end to end: the create/edit form
   (`/vote-form`; title, contact email, description, up to 20 options
   with stable IDs — each option may also carry an image (see Gotchas →

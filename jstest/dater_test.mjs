@@ -13,9 +13,8 @@ const enI18N = {
 		"dater.removeDate": "Remove {date}",
 		"dater.removeTime": "Remove {time} on {date}",
 		"dater.previewEmpty": "No dates selected",
-		"dater.previewMidnight": "midnight",
-		"dater.previewSummary": "{total} slots ({timed} timed, {midnight} midnight)",
-		"dater.previewSummaryNoMidnight": "{total} slots ({timed} timed)",
+		"dater.previewMidnight": "no time",
+		"dater.previewTotal": "{total} slot(s) total",
 	},
 };
 const deI18N = { lang: "de", t: { ...enI18N.t, "dater.add": "Hinzufügen" } };
@@ -134,8 +133,8 @@ test("selecting and deselecting a date", async (t) => {
 	assert.equal(row.querySelector(".date-times-label").textContent, enShort(d));
 	assert.equal(row.querySelector(".date-time-add").textContent, "Add");
 	assert.ok(preview(w).textContent.includes(enShort(d)));
-	assert.ok(preview(w).textContent.includes("midnight"));
-	assert.ok(preview(w).textContent.includes("2 slots (0 timed, 2 midnight)"));
+	assert.ok(preview(w).textContent.includes("no time"));
+	assert.ok(preview(w).textContent.includes("2 slot(s) total"));
 	// deselect
 	click(w, dayBtn(w, d));
 	assert.ok(!dayBtn(w, d).classList.contains("selected"));
@@ -177,7 +176,7 @@ test("a time can be added to all selected dates", async (t) => {
 		assert.equal(chips[0].querySelector(".chip-x").getAttribute("title"),
 			`Remove ${timeEn(14, 30)} on ${enShort(d)}`);
 	}
-	assert.ok(preview(w).textContent.includes("2 slots (2 timed)"));
+	assert.ok(preview(w).textContent.includes("2 slot(s) total"));
 });
 
 test("a per-date time is added with its Add button and Enter", async (t) => {
@@ -222,7 +221,7 @@ test("clear-times keeps the dates; clear-dates clears everything", async (t) => 
 	assert.equal(doc(w).querySelectorAll("#date-chips .chip").length, 2);
 	assert.equal(doc(w).querySelectorAll("#date-times .date-times-row").length, 2);
 	assert.equal(doc(w).querySelectorAll("#date-times .chips .chip").length, 0);
-	assert.ok(preview(w).textContent.includes("2 slots (0 timed, 2 midnight)"));
+	assert.ok(preview(w).textContent.includes("2 slot(s) total"));
 	click(w, doc(w).getElementById("clear-dates"));
 	assert.equal(doc(w).querySelectorAll("#date-chips .chip").length, 0);
 	assert.equal(doc(w).querySelectorAll("#date-times .date-times-row").length, 0);
@@ -298,7 +297,7 @@ test("seeded slots prefill the picker (edit mode)", async (t) => {
 	assert.ok(dayBtn(w, d1).classList.contains("selected"));
 	assert.ok(dayBtn(w, d2).classList.contains("selected"));
 	assert.ok(preview(w).textContent.includes(`${timeEn(9, 0)}, ${timeEn(10, 0)}`));
-	assert.ok(preview(w).textContent.includes("3 slots (2 timed, 1 midnight)"));
+	assert.ok(preview(w).textContent.includes("3 slot(s) total"));
 });
 
 test("the browser's timezone is prefilled in the select", async (t) => {
