@@ -953,8 +953,12 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   `CGO_ENABLED=0` binary — all three DB drivers are pure Go, and the
   `time/tzdata` bundle in `main.go` means no tzdata package at runtime;
   a non-root `kiusan` user pinned to 1000:1000; `KIUSAN_DATA_DIR=/data`
-  as the volume for the config file + sqlite file; a `wget` healthcheck
-  against `/`), `entrypoint.sh` (copied into the image),
+  as the volume for the config file + sqlite file; `static/` ships to
+  `/app` — the runtime `WORKDIR`, outside the `/data` volume, so a
+  bind-mounted data dir never shadows the templates + assets (the app
+  loads views + the static dirs from `./static` relative to its working
+  directory); a `wget` healthcheck against `/`), `entrypoint.sh` (copied
+  into the image),
   `docker-compose.yml` (reads a sibling `.env` for the base URL, the
   SMTP block, the uid/gid hint, and the commented db block — the
   `${VAR:-fallback}` form, the fallbacks keeping mail off and the db
