@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/subjut/kiusan/database"
+	"github.com/subjut/kiusan/store"
 )
 
 // probeForm runs fn with the live request context of a url-encoded form
@@ -670,5 +673,96 @@ func TestPruneFinalChoices(t *testing.T) {
 	pruneFinalChoices(v2)
 	if v2.FinalChoices != nil {
 		t.Fatalf("pruneFinalChoices empty: %+v, want nil", v2.FinalChoices)
+	}
+}
+
+// ---- store startup (the pre-listen wait) ----
+
+func TestNextStoreBackoff(t *testing.T) {
+	want := []time.Duration{
+		time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second,
+		16 * time.Second, storeBackoffMax, storeBackoffMax,
+	}
+	for attempt := 1; attempt <= len(want); attempt++ {
+		if got := nextStoreBackoff(attempt); got != want[attempt-1] {
+			t.Fatalf("nextStoreBackoff(%d): %s, want %s", attempt, got, want[attempt-1])
+		}
+	}
+	if got := nextStoreBackoff(100); got != storeBackoffMax {
+		t.Fatalf("nextStoreBackoff(100): %s, want the %s cap", got, storeBackoffMax)
+	}
+}
+
+func TestStoreErrIsFatal(t *testing.T) {
+	cases := []struct {
+		err   error
+		fatal bool
+	}{
+		{nil, false},
+		{errors.New("dial tcp 172.21.0.26:5432: connect: connection refused"), false},
+		{errors.New("failed to connect to `user=kiusan database=kiusan`:\n\t172.21.0.26:5432 (kiusan-db): dial error: dial tcp 172.21.0.26:5432: connect: connection refused\n\t[fd9b:8b7b:aa1d::1a]:5432 (kiusan-db): dial error: dial tcp [fd9b:8b7b:aa1d::1a]:5432: connect: connection refused"), false},
+		{errors.New("store: open postgres: dial tcp 127.0.0.1:5432: i/o timeout"), false},
+		{errors.New("database is locked"), false},
+		{errors.New(`FATAL:  password authentication failed for user "kiusan" (SQLSTATE 28000)`), true},
+		{errors.New(`FATAL:  database "kiusan" does not exist (SQLSTATE 3D000)`), true},
+		{errors.New(`FATAL:  role "kiusan" does not exist (SQLSTATE 28022)`), true},
+		{errors.New(`FATAL:  no match in user name "kiusan", client address "172.21.0.15" (SQLSTATE 28000)`), true},
+		{errors.New("dial tcp: lookup kiusan-db on 127.0.0.11:53: no such host"), true},
+		{errors.New("Error 1045 (28000): Access denied for user 'kiusan'@'172.21.0.15' to database 'kiusan'"), true},
+		{fmt.Errorf("store: open postgres: %s", `FATAL:  password authentication failed for user "kiusan" (SQLSTATE 28000)`), true},
+	}
+	for _, c := range cases {
+		if got := storeErrIsFatal(c.err); got != c.fatal {
+			t.Fatalf("storeErrIsFatal(%v): %v, want %v", c.err, got, c.fatal)
+		}
+	}
+}
+
+func TestOpenStoreUntilReady(t *testing.T) {
+	t.Chdir(t.TempDir())
+	// Three transient failures, then the real sqlite open succeeds; sleep
+	// records the backoff, so no real time passes.
+	var sleeps []time.Duration
+	opened := 0
+	st, err := openStoreUntilReady(func() (store.Store, error) {
+		opened++
+		if opened < 3 {
+			return nil, fmt.Errorf("dial tcp 127.0.0.1:5432: connect: connection refused")
+		}
+		return store.Open("sqlite", "loop.db")
+	}, func(d time.Duration) { sleeps = append(sleeps, d) })
+	if err != nil {
+		t.Fatalf("openStoreUntilReady: %v", err)
+	}
+	defer st.Close()
+	if opened != 3 {
+		t.Fatalf("open attempts: %d, want 3", opened)
+	}
+	wantSleeps := []time.Duration{time.Second, 2 * time.Second}
+	if len(sleeps) != len(wantSleeps) {
+		t.Fatalf("sleeps: %v, want %v", sleeps, wantSleeps)
+	}
+	for i := range wantSleeps {
+		if sleeps[i] != wantSleeps[i] {
+			t.Fatalf("sleep %d: %s, want %s", i, sleeps[i], wantSleeps[i])
+		}
+	}
+
+	// A failure that will not heal by waiting gives up on the first attempt
+	// without sleeping.
+	sleeps = nil
+	opened = 0
+	_, err = openStoreUntilReady(func() (store.Store, error) {
+		opened++
+		return nil, errors.New(`FATAL:  password authentication failed for user "kiusan" (SQLSTATE 28000)`)
+	}, func(d time.Duration) { sleeps = append(sleeps, d) })
+	if err == nil {
+		t.Fatal("openStoreUntilReady: expected the fatal error, got nil")
+	}
+	if opened != 1 {
+		t.Fatalf("open attempts: %d, want 1 (fail-fast)", opened)
+	}
+	if len(sleeps) != 0 {
+		t.Fatalf("sleeps: %v, want none", sleeps)
 	}
 }

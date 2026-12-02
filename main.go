@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -38,6 +39,14 @@ const (
 	rateWindow         = time.Minute
 	createMaxPerMinute = 20
 	answerMaxPerMinute = 30
+)
+
+// Store startup: the storage backend may come up after the app (an
+// external database in a compose stack), so a failed open is retried with a
+// capped exponential backoff before the server starts listening.
+const (
+	storeBackoffStart = time.Second
+	storeBackoffMax   = 30 * time.Second
 )
 
 //go:embed data/timezones.txt
@@ -315,6 +324,69 @@ func newApp(staticDir string) *fiber.App {
 	return app
 }
 
+// nextStoreBackoff is the sleep before store-open attempt n (1-based):
+// 1s, 2s, 4s, …, capped at storeBackoffMax.
+func nextStoreBackoff(attempt int) time.Duration {
+	d := storeBackoffStart
+	for i := 1; i < attempt && d < storeBackoffMax; i++ {
+		d *= 2
+	}
+	if d > storeBackoffMax {
+		d = storeBackoffMax
+	}
+	return d
+}
+
+// storeErrIsFatal reports whether a store-open failure will not heal on its
+// own, so the app gives up instead of waiting: a database that answered but
+// rejected the credentials or named an unknown user/database, a client the
+// server has no entry for, a hostname that doesn't resolve, or a refused
+// mysql/mariadb login. Everything else — dial refused, timeout, a busy
+// server, a locked sqlite file — is "not up yet".
+func storeErrIsFatal(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"password authentication failed",
+		"no such host",
+		"does not exist",
+		"no match in user name",
+		"access denied for user",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// openStoreUntilReady opens the storage backend, retrying with the capped
+// backoff while it isn't reachable yet — a slow or still-starting database
+// must not turn the app into a crash loop. A failure that will not heal by
+// waiting (storeErrIsFatal) returns an error instead of retrying. open and
+// sleep are injected so the policy is testable without a live backend.
+func openStoreUntilReady(open func() (store.Store, error), sleep func(time.Duration)) (store.Store, error) {
+	attempt := 0
+	for {
+		attempt++
+		s, err := open()
+		if err == nil {
+			if attempt > 1 {
+				log.Printf("store: ready after %d attempts", attempt)
+			}
+			return s, nil
+		}
+		if storeErrIsFatal(err) {
+			return nil, fmt.Errorf("store: %w — this won't heal by waiting, so the app gives up (check the store config)", err)
+		}
+		delay := nextStoreBackoff(attempt)
+		log.Printf("store: not ready (attempt %d), retrying in %s: %s", attempt, delay, err)
+		sleep(delay)
+	}
+}
+
 func main() {
 	var err error
 	cfg, err = loadConfig()
@@ -339,7 +411,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	db, err = store.Open(cfg.Store, dsn)
+	db, err = openStoreUntilReady(func() (store.Store, error) {
+		return store.Open(cfg.Store, dsn)
+	}, time.Sleep)
 	if err != nil {
 		log.Fatalf("Could not open store: %s", err)
 	}

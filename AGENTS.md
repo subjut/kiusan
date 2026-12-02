@@ -228,7 +228,11 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   `zoneLabel`, `offsetLabel` / `zoneOptionLabel` (the dropdown labels),
   `collectMarks` / `collectVoteAnswers` through a live form ctx via
   `probeForm`, `toggleFinalSlot` / `pruneFinalSlots`,
-  `toggleFinalChoice` / `pruneFinalChoices`); `ics_test.go` pins the
+  `toggleFinalChoice` / `pruneFinalChoices`, the store-startup policy
+  (`nextStoreBackoff`'s 1s → 30s capped sequence, `storeErrIsFatal`'s
+  marker classification incl. the wrapped + multi-line pgx forms, and
+  `openStoreUntilReady`'s retry + fail-fast with an injected open/sleep);
+  `ics_test.go` pins the
   `.ics` builder + the download-name rules (the exact CRLF document on
   a fixed instant, the UTC `Z` and the `VALUE=DATE` all-day shapes,
   the chronological order + byte-stability, the 75-octet fold + the
@@ -381,7 +385,9 @@ token, and the per-choice totals rows per voting type (`Yes` always,
 
 - `main.go` — server setup only: the package-level `db` global
   (`store.Store`, opened in `main` from the config via `store.Open`),
-  the per-client rate-limit consts, the embedded `data/timezones.txt`
+  the per-client rate-limit consts, the store-startup wait loop
+  (`openStoreUntilReady` + `nextStoreBackoff` + `storeErrIsFatal` — see
+  Gotchas → Store startup), the embedded `data/timezones.txt`
   (loadable-filtered + sorted into `timezoneList` at process start),
   `zoneOptionLabels` (the dropdown option labels — the display name plus
   the standard non-DST UTC offset in parentheses, e.g.
@@ -957,8 +963,9 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   `/app` — the runtime `WORKDIR`, outside the `/data` volume, so a
   bind-mounted data dir never shadows the templates + assets (the app
   loads views + the static dirs from `./static` relative to its working
-  directory); a `wget` healthcheck against `/`), `entrypoint.sh` (copied
-  into the image),
+  directory); a `wget` healthcheck against `/` with a 60 s start period
+  (the store's pre-listen wait — see Gotchas → Store startup)),
+  `entrypoint.sh` (copied into the image),
   `docker-compose.yml` (reads a sibling `.env` for the base URL, the
   SMTP block, the uid/gid hint, and the commented db block — the
   `${VAR:-fallback}` form, the fallbacks keeping mail off and the db
@@ -1262,6 +1269,25 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   logger's `Skip` covers every capability URL (`/meet/`, `/vote/`,
   `/vote-img/`, `/meet-form/edit/`, `/vote-form/edit/`) so link keys
   never reach the log.
+- **Store startup (waiting for the database)**: `main()` does not
+  `log.Fatalf` on a first `store.Open` failure — `openStoreUntilReady`
+  retries it (connect + AutoMigrate) with a capped exponential backoff
+  (1s → 2s → … → 30s max) until the store opens, and only then does the
+  server start listening: a slow-starting database (e.g. a compose
+  postgres still initializing/upgrading its data dir) used to turn the
+  container into a crash loop (fatal → docker restart → backoff →
+  repeat), and while waiting the app serves no 500s at all — the port
+  is simply not open yet, which the healthcheck reports as
+  connection-refused (the image's 60 s start period keeps the state at
+  "starting" through a normal wait). The fail-fast classifier
+  `storeErrIsFatal` gives up (a single `log.Fatalf`) on errors that will
+  not heal by waiting: the database answered but rejected the config
+  (auth rejection, a missing `database`/`role`, no `pg_hba` match, a
+  mysql/mariadb `Access denied for user`) and an unresolvable hostname
+  (`no such host`); everything else (dial refused, timeout, a locked
+  sqlite file) keeps waiting. The classification is message-based on the
+  final error string — the GORM/pgx error chain is not reliably
+  type-traversable past the driver's wrappers.
 - **Expiry**: `Expires` is end-of-day (23:59:59) in the meeting's
   timezone; the form's `enddate` is optional and defaults to three
   months, so every poll has one — `parseEndDate` rejects a past date and

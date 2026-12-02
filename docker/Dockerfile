@@ -23,6 +23,8 @@ WORKDIR /app
 # the kiusan user, 1000:1000) via gosu — see entrypoint.sh.
 EXPOSE 8080
 VOLUME /data
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
+# The start period covers the store's pre-listen wait: while an external
+# database is still coming up the app is legitimately not serving yet.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=60s \
     CMD wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1
 ENTRYPOINT ["/entrypoint.sh"]
