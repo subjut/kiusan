@@ -117,7 +117,8 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   public origin for the copyable link boxes; `https://` enables Secure
   cookies), `KIUSAN_SECRET` (the CSRF secret — while no source sets it
   it is generated once and persisted to the config file), `KIUSAN_DEV`
-  (template reload + parse logging), `KIUSAN_STORE` (`sqlite` / `mysql`
+  (template reload + parse logging + the store's per-operation trace),
+  `KIUSAN_STORE` (`sqlite` / `mysql`
   / `mariadb` / `postgres`), `KIUSAN_DB_HOST` / `KIUSAN_DB_PORT` /
   `KIUSAN_DB_USER` / `KIUSAN_DB_PASSWORD` / `KIUSAN_DB_NAME` (relational:
   the database name; sqlite: the data-file name) / `KIUSAN_DB_SSLMODE`
@@ -190,7 +191,10 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   explicit dev-off persistence, a file without a secret gaining one —,
   the data-dir location, the port/file validation errors, the
   `KIUSAN_FINISHED_TTL` precedence + range validation (an out-of-range
-  provided value fails before the default swallows it), and the
+  provided value fails before the default swallows it), the startup
+  config dump's pinning (`TestConfigLog` / `TestConfigLogGenerated` —
+  the per-key source lines, the three redacted secrets, no secret leak)
+  + the `TestConfigDSNRedacted` password-masking table, and the
   per-backend DSN construction incl. postgres password escaping + the
   missing-user errors). The end dates the
   suites submit are derived from now (`futureEnd()` / `testEndDate()`
@@ -214,7 +218,10 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   `final_slots` / `final_choices` fields round-trip through the maps;
   plus AutoMigrate's idempotency on re-open, the `PurgeFinished` /
   `PurgeFinishedVote` retention sweep (the per-state matrix, legacy
-  nil-stamp fallback), and `Maintenance`), `database/database_test.go`
+  nil-stamp fallback), the `TestStoreTrace` dev-mode operation trace
+  (one line per create / load / save / CAS conflict / delete, the lines
+  carrying no link key), and `Maintenance`),
+  `database/database_test.go`
   the JSON-in-TEXT codec contract of the five list types (`TimeSlice`,
   `StringSlice`, `AnswerList`, `ChoiceList`, `VoteAnswerList`: round
   trips, nil → `[]`, malformed / mistyped `Scan` → error) plus the
@@ -413,7 +420,11 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   highlighted cells), a 50 MB `BodyLimit` (the default 4 MB would cut
   the image upload's 20 × 10 MB short), the request logger whose
   `Skip` covers every capability URL (incl. `/vote-img/`) so link keys
-  never reach the log).
+  never reach the log). `main` also emits the startup version line
+  (`kiusan <version> starting`), wires the store's dev-only operation
+  trace (`store.Tracef` → `log.Printf` while `KIUSAN_DEV` is set — see
+  `store/`), and logs the store-ready line with the password-masked DSN
+  (`Config.dsnRedacted`).
 - `config.go` — the runtime configuration: `Config` + `loadConfig`
   (every key resolves env `KIUSAN_*` > `$KIUSAN_DATA_DIR/kiusan.yaml` >
   the built-in default; every start writes the effective values back to
@@ -422,7 +433,12 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   an env var does not undo it), the DSN
   assembly (`Config.dsn` — the data-dir path for sqlite, the driver
   DSNs for the relational backends; there is no `KIUSAN_DSN` any
-  more), and the secret generator.
+  more), and the secret generator. `loadConfig` also resolves every
+  key's provenance (`env` / `file` / `default`, the secret's `generated`)
+  and ends with the startup config dump (`logConfig` — one line per
+  key, value + source; the CSRF secret and the db + smtp passwords are
+  redacted to `***`), and `Config.dsnRedacted` is the password-masked
+  DSN the store-ready line carries.
 - `version.go` — the release version: the root `VERSION` file embedded
   at compile time (`go:embed`) into the package var `Version` (the
   single place a version bump happens); `renderPage` fills it onto
@@ -462,9 +478,12 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   first, then admin key), `exists`, `keyOf`, `cookie`, `ended` /
   `closed` / `setClosed` (the re-open clears the final marks), `hasAns`,
   `collect`, `upsert` / `remove`, `save`, `purge`, and `finalAllowed` /
-  `finalOK` / `toggleFinal` (the final-marks surface)), the seven
+  `finalOK` / `toggleFinal` (the final-marks surface), `name` (the
+  audit line's word, "meeting" | "vote")), the seven
   generic handlers (`answerPost`, `answerEditPost`, `answerDeletePost`,
-  `closePollPost`, `reopenPollPost`, `deletePollPost`, `setFinalPost`)
+  `closePollPost`, `reopenPollPost`, `deletePollPost` (logs the keyless
+  `audit: <name> deleted` line — the request-logger's Skip policy
+  extends to the log line), `setFinalPost`)
   and the builder methods on `*pollOps[T]` (`postAnswer()`,
   `setFinal()`, …, each returning a `fiber.Handler` so the routes read
   `meetOps.postAnswer()`), and the package vars `meetOps` / `voteOps`.
@@ -476,7 +495,8 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   rejects a submission with no selected dates — at least one slot is
   required, mirrored by the picker's client-side submit gate;
   the update prunes the final marks of removed slots and wipes them
-  on a single-signup flip).
+  on a single-signup flip; the create logs the keyless
+  `audit: meeting created (N slots, zone)` line).
 - `meet-page.go` — the meeting page: the table cell types
   (`formSlot` (Key + the slot's date label in the poll's zone, the
   closed admin view's final toggle's tooltip), `timeCell`,
@@ -502,7 +522,8 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   an image, or both; a row's image ID must be this vote's own (on
   edit) or a never-attached upload — another vote's image 400s —;
   the update prunes the final marks of removed options and drops the
-  images the edit detached from the store).
+  images the edit detached from the store; the create logs the keyless
+  `audit: vote created (N options, type)` line).
 - `vote-page.go` — the vote page: the `voteCol` cell type, the
   `votePage` struct (embeds `answerPage`; the mode, the choices, the
   vote columns, the edit `VoteFormCol`, the per-choice `Totals` rows,
@@ -704,6 +725,11 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   compact) and a no-op on the relational backends. `Open(kind, dsn)`
   dispatches on the backend kind (the config layer passes it the
   configured store); `RandomKey` in `key.go` builds the URL-safe keys.
+  `Tracef` (the dev-only operation-trace hook — `main` wires it to the
+  logger while `KIUSAN_DEV` is set) + `trace` emit one line per create /
+  load (hit + miss) / save / CAS conflict / delete / option-image op —
+  the lines carry no link key (the request-logger's Skip policy extends
+  to the trace).
   `store_test.go` pins the backend contract on an in-memory sqlite
   (see Commands → Tests). A new backend = implement `Store` + add a
   case in `Open`.

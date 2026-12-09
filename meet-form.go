@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -266,6 +267,13 @@ func meetFormPostHandler(c fiber.Ctx) error {
 	if _, err := db.Create(form); err != nil {
 		return sendInternal(c, err)
 	}
+	// Audit line — like the request logger's Skip policy it carries no link
+	// key, so an exposed log can't reach the poll's links.
+	tz := form.TimeZone
+	if tz == "" {
+		tz = "UTC"
+	}
+	log.Printf("audit: meeting created (%d slot(s), %s)", len(form.Dates), zoneLabel(tz))
 	if form.Email != "" {
 		sendMail(confirmMail(c, "email.kindMeeting", form.Title,
 			absURL(c, "/meet/"+form.Key), absURL(c, "/meet/"+form.AdminKey), form.Email))

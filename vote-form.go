@@ -266,6 +266,9 @@ func voteFormPostHandler(c fiber.Ctx) error {
 	if _, err := db.CreateVote(&v); err != nil {
 		return sendInternal(c, err)
 	}
+	// Audit line — like the request logger's Skip policy it carries no link
+	// key, so an exposed log can't reach the vote's links.
+	log.Printf("audit: vote created (%d option(s), %s)", len(v.Choices), v.VoteType)
 	if v.Email != "" {
 		sendMail(confirmMail(c, "email.kindVote", v.Title,
 			absURL(c, "/vote/"+v.Key), absURL(c, "/vote/"+v.AdminKey), v.Email))

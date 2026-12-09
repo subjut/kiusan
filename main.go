@@ -388,10 +388,17 @@ func openStoreUntilReady(open func() (store.Store, error), sleep func(time.Durat
 }
 
 func main() {
+	log.Printf("kiusan %s starting", Version)
 	var err error
 	cfg, err = loadConfig()
 	if err != nil {
 		log.Fatalf("config: %v", err)
+	}
+	// The store's per-operation trace (one line per load/save, the CAS
+	// conflicts among them) is a dev-mode debugging aid — no log-level
+	// plumbing, just the existing dev flag.
+	if cfg.DevMode {
+		store.Tracef = log.Printf
 	}
 	// The mail feature's state on every start, so a misconfigured relay
 	// (or a missing one) is obvious in the journal.
@@ -416,6 +423,12 @@ func main() {
 	}, time.Sleep)
 	if err != nil {
 		log.Fatalf("Could not open store: %s", err)
+	}
+	// The ready line carries the DSN with the password masked: which
+	// backend, which server or file — without handing an exposed journal a
+	// credential.
+	if red, rerr := cfg.dsnRedacted(); rerr == nil {
+		log.Printf("store: ready (%s, %s)", cfg.Store, red)
 	}
 	defer func() {
 		if err := db.Close(); err != nil {

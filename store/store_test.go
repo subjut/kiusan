@@ -3,8 +3,10 @@ package store
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,6 +52,67 @@ func sampleVote() *database.Vote {
 		Choices:     database.ChoiceList{{ID: "c1", Text: "A"}, {ID: "c2", Text: "B"}},
 		Expires:     time.Date(2027, 2, 1, 23, 59, 59, 0, time.UTC),
 		Answers:     database.VoteAnswerList{{ID: "u1", Name: "Ada", Marks: map[string]string{"c1": "y"}}},
+	}
+}
+
+// TestStoreTrace pins the dev-mode operation trace: one line per
+// create/load/save/CAS-conflict/delete, and the lines never carry a link
+// key (an exposed journal must not reach the capability URLs). The hook is
+// unset by default — the test restores it so the other suites stay quiet.
+func TestStoreTrace(t *testing.T) {
+	s := openTestStore(t)
+	var buf bytes.Buffer
+	prev := Tracef
+	Tracef = func(format string, args ...any) {
+		fmt.Fprintf(&buf, format, args...)
+		buf.WriteByte('\n')
+	}
+	defer func() { Tracef = prev }()
+
+	m := sampleMeeting()
+	if _, err := s.Create(m); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := s.Get(m.Key); err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if _, err := s.Get("absent"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("get(absent): %v, want ErrNotFound", err)
+	}
+	if _, err := s.GetAdmin(m.AdminKey); err != nil {
+		t.Fatalf("getAdmin: %v", err)
+	}
+	if err := s.Update(m); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	// Roll the caller's generation back below the stored row's: a stale CAS
+	// → the conflict line, no save.
+	m.Generation--
+	if err := s.Update(m); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale update: %v, want ErrConflict", err)
+	}
+	if err := s.Delete(m.Key); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	out := buf.String()
+	for _, want := range []string{
+		"store: meeting created",
+		"store: meeting loaded (user key)",
+		"store: meeting load miss (user key)",
+		"store: meeting loaded (admin key)",
+		"store: meeting saved (generation 1)",
+		"store: meeting update conflict",
+		"store: meeting deleted",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("trace missing %q:\n%s", want, out)
+		}
+	}
+	for _, key := range []string{m.Key, m.AdminKey} {
+		if strings.Contains(out, key) {
+			t.Fatalf("trace carries a link key:\n%s", out)
+		}
 	}
 }
 

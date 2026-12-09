@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"strings"
 	"time"
 
@@ -24,6 +25,9 @@ type answerData struct {
 // through it, so the two link shapes never diverge in their gates,
 // redirects, or cookie handling.
 type pollOps[T any] struct {
+	// name is the audit log line's word ("meeting" | "vote").
+	name string
+
 	// base is the redirect root ("/meet" | "/vote"); endedMsg the 410
 	// body.
 	base     string
@@ -344,12 +348,16 @@ func deletePollPost[T any](o *pollOps[T], c fiber.Ctx) error {
 	if err := o.purge(e); err != nil {
 		return sendInternal(c, err)
 	}
+	// Audit line — like the request logger's Skip policy it carries no link
+	// key, so an exposed log can't reach the poll's links.
+	log.Printf("audit: %s deleted", o.name)
 	dropIdentityCookie(c, o.cookie(e))
 	return c.Redirect().To("/")
 }
 
 // meetOps drives the meeting's answers table.
 var meetOps = &pollOps[*database.Meeting]{
+	name:     "meeting",
 	base:     "/meet",
 	endedMsg: "This poll has ended",
 	resolve:  resolveMeeting,
@@ -407,6 +415,7 @@ var meetOps = &pollOps[*database.Meeting]{
 
 // voteOps drives the vote's answers table.
 var voteOps = &pollOps[*database.Vote]{
+	name:     "vote",
 	base:     "/vote",
 	endedMsg: "This vote has ended",
 	resolve:  resolveVote,

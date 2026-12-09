@@ -39,6 +39,19 @@ var ErrNotFound = errors.New("store: key not found")
 // Generation no longer matches m.Generation (a concurrent write happened).
 var ErrConflict = errors.New("store: update conflict: stale generation")
 
+// Tracef, while set, receives one line per storage operation — the
+// per-request load/save trace the app wires to its logger in dev mode
+// (KIUSAN_DEV). The lines deliberately carry no link keys, so an exposed
+// journal can't reach the capability URLs.
+var Tracef func(format string, args ...any)
+
+// trace is Tracef's nil-safe call site (no-op while the hook is unset).
+func trace(format string, args ...any) {
+	if Tracef != nil {
+		Tracef(format, args...)
+	}
+}
+
 // MeetingStore is the storage contract for meetings. A meeting is stored
 // under two random keys: its user link key (the primary key) and its admin
 // link key.

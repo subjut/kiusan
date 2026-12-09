@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -265,6 +267,115 @@ func TestConfigDataDir(t *testing.T) {
 	}
 	if dsn != filepath.Join("nested", "data", "meetings.db") {
 		t.Fatalf("dsn: %q", dsn)
+	}
+}
+
+// TestConfigLog pins the startup config dump: one line per key with its
+// value and the source it resolved from (env > file > default, the
+// secret's generated), and the three secrets (the CSRF secret, the db +
+// smtp passwords) redacted — no secret value may reach the journal.
+func TestConfigLog(t *testing.T) {
+	t.Chdir(t.TempDir())
+	clearKiusanEnv(t)
+	file := "secret: file-secret\n" +
+		"db:\n" +
+		"  user: fileuser\n" +
+		"  password: filepass\n" +
+		"smtp:\n" +
+		"  host: s.example\n"
+	if err := os.WriteFile("kiusan.yaml", []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KIUSAN_PORT", "9090")
+	t.Setenv("KIUSAN_SMTP_PASSWORD", "envpass")
+
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+
+	if _, err := loadConfig(); err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"config: port=9090 (env)",
+		"config: secret=*** (file)",
+		"config: db.user=fileuser (file)",
+		"config: db.password=*** (file)",
+		"config: smtp.host=s.example (file)",
+		"config: smtp.password=*** (env)",
+		"config: store=sqlite (default)",
+		"config: finished_ttl=6 (default)",
+		"config: data_dir=",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("config dump missing %q:\n%s", want, out)
+		}
+	}
+	for _, leak := range []string{"file-secret", "filepass", "envpass"} {
+		if strings.Contains(out, leak) {
+			t.Fatalf("config dump leaks %q:\n%s", leak, out)
+		}
+	}
+}
+
+// TestConfigLogGenerated pins that a minted secret resolves to the
+// generated source (no file, no env) and is redacted like every other
+// secret.
+func TestConfigLogGenerated(t *testing.T) {
+	t.Chdir(t.TempDir())
+	clearKiusanEnv(t)
+
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "config: secret=*** (generated)") {
+		t.Fatalf("config dump missing the generated secret line:\n%s", out)
+	}
+	if strings.Contains(out, c.Secret) {
+		t.Fatalf("config dump leaks the generated secret:\n%s", out)
+	}
+}
+
+// TestConfigDSNRedacted pins the password-masked DSN the store-ready line
+// carries: a set password becomes *** (no password left untouched for an
+// unpassworded login), across the backends.
+func TestConfigDSNRedacted(t *testing.T) {
+	tests := []struct {
+		name string
+		c    Config
+		want string
+	}{
+		{"sqlite is a plain path",
+			Config{Store: "sqlite", DataDir: "data", DBName: "test.db"}, "data/test.db"},
+		{"mysql masks the password",
+			Config{Store: "mysql", DBUser: "u", DBPassword: "p", DBHost: "h", DBPort: "3306", DBName: "d"},
+			"u:***@tcp(h:3306)/d"},
+		{"mysql without a password stays unpassworded",
+			Config{Store: "mysql", DBUser: "u", DBHost: "h", DBPort: "3306", DBName: "d"},
+			"u:@tcp(h:3306)/d"},
+		{"postgres masks the password",
+			Config{Store: "postgres", DBUser: "u", DBPassword: "p", DBHost: "h", DBPort: "5432", DBName: "d", DBSSLMode: "disable"},
+			"postgres://u:***@h:5432/d?sslmode=disable"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.c.dsnRedacted()
+			if err != nil {
+				t.Fatalf("dsnRedacted(): %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("dsnRedacted() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

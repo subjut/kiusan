@@ -99,13 +99,21 @@ type configFile struct {
 // unparseable file or an out-of-range port.
 func loadConfig() (Config, error) {
 	var c Config
+	// src tracks where every config key's value comes from — "env" or "file" —
+	// for the startup dump; a key absent from it resolved to the built-in
+	// default (the secret's "generated" is set where it is minted).
+	src := map[string]string{}
 
-	// The data dir is env-only: a file cannot carry its own location. Log the
-	// resolved absolute path on every start so a misconfigured start is
-	// obvious in the journal.
+	// The data dir is env-only: a file cannot carry its own location. The
+	// dump line carries the resolved absolute path so a misconfigured start
+	// is obvious in the journal.
 	c.DataDir = envOr("KIUSAN_DATA_DIR", ".")
+	dataDir := c.DataDir
 	if abs, err := filepath.Abs(c.DataDir); err == nil {
-		log.Printf("using data dir %s", abs)
+		dataDir = abs
+	}
+	if os.Getenv("KIUSAN_DATA_DIR") != "" {
+		src["data_dir"] = "env"
 	}
 	path := filepath.Join(c.DataDir, configFileName)
 
@@ -146,6 +154,31 @@ func loadConfig() (Config, error) {
 		if c.SMTPSSL != "" && !validSMTPSSL(c.SMTPSSL) {
 			return Config{}, fmt.Errorf("smtp.ssl in %s must be starttls, implicit, or insecure, got %q", path, c.SMTPSSL)
 		}
+		// The file's provenance: a key counts as file-sourced while the file
+		// carries a value for it (the zero value means "absent").
+		mark := func(key string, present bool) {
+			if present {
+				src[key] = "file"
+			}
+		}
+		mark("secret", file.Secret != "")
+		mark("port", file.Port != 0)
+		mark("base_url", file.BaseURL != "")
+		mark("dev", file.Dev != nil)
+		mark("finished_ttl", file.FinishedTTL != 0)
+		mark("store", file.Store != "")
+		mark("db.host", file.DB.Host != "")
+		mark("db.port", file.DB.Port != "")
+		mark("db.user", file.DB.User != "")
+		mark("db.password", file.DB.Password != "")
+		mark("db.name", file.DB.Name != "")
+		mark("db.sslmode", file.DB.SSLMode != "")
+		mark("smtp.host", file.SMTP.Host != "")
+		mark("smtp.port", file.SMTP.Port != 0)
+		mark("smtp.user", file.SMTP.User != "")
+		mark("smtp.password", file.SMTP.Password != "")
+		mark("smtp.from", file.SMTP.From != "")
+		mark("smtp.ssl", file.SMTP.SSL != "")
 	}
 
 	// Layer 2: the environment, which wins over the file. Each value the
@@ -157,10 +190,12 @@ func loadConfig() (Config, error) {
 		}
 		c.Port = p
 		file.Port = p
+		src["port"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_BASE_URL"); v != "" {
 		c.BaseURL = v
 		file.BaseURL = v
+		src["base_url"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_DEV"); v != "" {
 		dev := true
@@ -170,10 +205,12 @@ func loadConfig() (Config, error) {
 		}
 		c.DevMode = dev
 		file.Dev = &dev
+		src["dev"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_SECRET"); v != "" {
 		c.Secret = v
 		file.Secret = v
+		src["secret"] = "env"
 	}
 	// The retention is validated where it is provided (env, file): a
 	// 0 falls back to the built-in default, so an out-of-range value
@@ -189,38 +226,47 @@ func loadConfig() (Config, error) {
 		}
 		c.FinishedTTL = ttl
 		file.FinishedTTL = ttl
+		src["finished_ttl"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_STORE"); v != "" {
 		c.Store = v
 		file.Store = v
+		src["store"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_DB_HOST"); v != "" {
 		c.DBHost = v
 		file.DB.Host = v
+		src["db.host"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_DB_PORT"); v != "" {
 		c.DBPort = v
 		file.DB.Port = v
+		src["db.port"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_DB_USER"); v != "" {
 		c.DBUser = v
 		file.DB.User = v
+		src["db.user"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_DB_PASSWORD"); v != "" {
 		c.DBPassword = v
 		file.DB.Password = v
+		src["db.password"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_DB_NAME"); v != "" {
 		c.DBName = v
 		file.DB.Name = v
+		src["db.name"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_DB_SSLMODE"); v != "" {
 		c.DBSSLMode = v
 		file.DB.SSLMode = v
+		src["db.sslmode"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_SMTP_HOST"); v != "" {
 		c.SMTPHost = v
 		file.SMTP.Host = v
+		src["smtp.host"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_SMTP_PORT"); v != "" {
 		p, err := strconv.Atoi(v)
@@ -232,18 +278,22 @@ func loadConfig() (Config, error) {
 		}
 		c.SMTPPort = p
 		file.SMTP.Port = p
+		src["smtp.port"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_SMTP_USER"); v != "" {
 		c.SMTPUser = v
 		file.SMTP.User = v
+		src["smtp.user"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_SMTP_PASSWORD"); v != "" {
 		c.SMTPPassword = v
 		file.SMTP.Password = v
+		src["smtp.password"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_SMTP_FROM"); v != "" {
 		c.SMTPFrom = v
 		file.SMTP.From = v
+		src["smtp.from"] = "env"
 	}
 	if v := os.Getenv("KIUSAN_SMTP_SSL"); v != "" {
 		mode := strings.ToLower(v)
@@ -252,6 +302,7 @@ func loadConfig() (Config, error) {
 		}
 		c.SMTPSSL = mode
 		file.SMTP.SSL = mode
+		src["smtp.ssl"] = "env"
 	}
 
 	// Layer 3: built-in defaults for whatever is still unset (c only — the
@@ -300,6 +351,7 @@ func loadConfig() (Config, error) {
 	if c.Secret == "" {
 		c.Secret = generateSecret()
 		file.Secret = c.Secret
+		src["secret"] = "generated"
 	}
 
 	// Persist the effective values: the file's own values merged with the
@@ -313,7 +365,47 @@ func loadConfig() (Config, error) {
 		log.Printf("wrote config file to %s", path)
 	}
 
+	logConfig(c, dataDir, src)
 	return c, nil
+}
+
+// logConfig dumps the resolved configuration on every start: one line per
+// key, carrying the value and the source it resolved from (env, file,
+// default, the secret's generated). The three secrets — the CSRF secret and
+// the database + SMTP passwords — are redacted, so an exposed journal is not
+// a credential leak.
+func logConfig(c Config, dataDir string, src map[string]string) {
+	redact := map[string]bool{"secret": true, "db.password": true, "smtp.password": true}
+	for _, k := range []struct{ key, val string }{
+		{"port", strconv.Itoa(c.Port)},
+		{"base_url", c.BaseURL},
+		{"dev", strconv.FormatBool(c.DevMode)},
+		{"secret", c.Secret},
+		{"finished_ttl", strconv.Itoa(c.FinishedTTL)},
+		{"data_dir", dataDir},
+		{"store", c.Store},
+		{"db.host", c.DBHost},
+		{"db.port", c.DBPort},
+		{"db.user", c.DBUser},
+		{"db.password", c.DBPassword},
+		{"db.name", c.DBName},
+		{"db.sslmode", c.DBSSLMode},
+		{"smtp.host", c.SMTPHost},
+		{"smtp.port", strconv.Itoa(c.SMTPPort)},
+		{"smtp.user", c.SMTPUser},
+		{"smtp.password", c.SMTPPassword},
+		{"smtp.from", c.SMTPFrom},
+		{"smtp.ssl", c.SMTPSSL},
+	} {
+		s := src[k.key]
+		if s == "" {
+			s = "default"
+		}
+		if redact[k.key] {
+			k.val = "***"
+		}
+		log.Printf("config: %s=%s (%s)", k.key, k.val, s)
+	}
 }
 
 // writeConfig writes the effective config to the file (creating the data
@@ -369,6 +461,38 @@ func validSMTPSSL(mode string) bool {
 // built-in defaults).
 func (c Config) smtpConfigured() bool {
 	return c.SMTPHost != "" && c.SMTPFrom != ""
+}
+
+// dsnRedacted mirrors dsn with the password masked to *** (left empty, so
+// it renders like an unpassworded login, while none is set) — the
+// store-ready startup line carries it, so an exposed log is not a
+// credential leak.
+func (c Config) dsnRedacted() (string, error) {
+	pw := ""
+	if c.DBPassword != "" {
+		pw = "***"
+	}
+	switch c.Store {
+	case store.BackendSQLite:
+		return filepath.Join(c.DataDir, c.DBName), nil
+	case store.BackendMySQL, store.BackendMariaDB:
+		if c.DBUser == "" {
+			return "", fmt.Errorf("a database user is required for the %s backend (set KIUSAN_DB_USER)", c.Store)
+		}
+		return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s", c.DBUser, pw, c.DBHost, c.DBPort, c.DBName), nil
+	case store.BackendPostgres:
+		if c.DBUser == "" {
+			return "", fmt.Errorf("a database user is required for the postgres backend (set KIUSAN_DB_USER)")
+		}
+		// Spliced, not url.UserPassword, which would percent-escape the ***
+		// mask; the user is escaped on its own (its @ and friends would
+		// otherwise split the DSN).
+		return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s",
+			url.User(c.DBUser).String(), pw, c.DBHost, c.DBPort, c.DBName, c.DBSSLMode), nil
+	default:
+		return "", fmt.Errorf("unknown backend %q (valid: %s, %s, %s, %s)",
+			c.Store, store.BackendMySQL, store.BackendMariaDB, store.BackendPostgres, store.BackendSQLite)
+	}
 }
 
 // dsn builds the backend's DSN from the structured parts. KIUSAN_DSN no

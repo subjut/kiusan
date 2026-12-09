@@ -115,9 +115,13 @@ func createEntity(db *gorm.DB, what string, m any, assign func(userKey, adminKey
 }
 
 func (g *gormStore) Create(m *database.Meeting) (string, error) {
-	return createEntity(g.db, "create", m, func(userKey, adminKey string) {
+	k, err := createEntity(g.db, "create", m, func(userKey, adminKey string) {
 		m.Key, m.AdminKey = userKey, adminKey
 	})
+	if err == nil {
+		trace("store: meeting created")
+	}
+	return k, err
 }
 
 // isUniqueViolation recognizes duplicate-key/unique errors from the
@@ -134,11 +138,13 @@ func (g *gormStore) Get(key string) (*database.Meeting, error) {
 	var meeting database.Meeting
 	res := g.db.Where("key = ?", key).Take(&meeting)
 	if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+		trace("store: meeting load miss (user key)")
 		return nil, ErrNotFound
 	}
 	if res.Error != nil {
 		return nil, res.Error
 	}
+	trace("store: meeting loaded (user key)")
 	return &meeting, nil
 }
 
@@ -146,11 +152,13 @@ func (g *gormStore) GetAdmin(key string) (*database.Meeting, error) {
 	var meeting database.Meeting
 	res := g.db.Where("admin_key = ?", key).Take(&meeting)
 	if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+		trace("store: meeting load miss (admin key)")
 		return nil, ErrNotFound
 	}
 	if res.Error != nil {
 		return nil, res.Error
 	}
+	trace("store: meeting loaded (admin key)")
 	return &meeting, nil
 }
 
@@ -179,15 +187,21 @@ func (g *gormStore) Update(m *database.Meeting) error {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
+		trace("store: meeting update conflict (stale generation %d)", m.Generation)
 		return ErrConflict
 	}
 	// Keep the caller's copy in sync with what was stored.
 	m.Generation++
+	trace("store: meeting saved (generation %d)", m.Generation)
 	return nil
 }
 
 func (g *gormStore) Delete(key string) error {
-	return g.db.Where("key = ?", key).Delete(&database.Meeting{}).Error
+	if err := g.db.Where("key = ?", key).Delete(&database.Meeting{}).Error; err != nil {
+		return err
+	}
+	trace("store: meeting deleted")
+	return nil
 }
 
 // PurgeFinished deletes the finished meetings whose retention has passed:
@@ -249,20 +263,26 @@ func (g *gormStore) Close() error {
 // ---- VoteStore ----
 
 func (g *gormStore) CreateVote(v *database.Vote) (string, error) {
-	return createEntity(g.db, "create vote", v, func(userKey, adminKey string) {
+	k, err := createEntity(g.db, "create vote", v, func(userKey, adminKey string) {
 		v.Key, v.AdminKey = userKey, adminKey
 	})
+	if err == nil {
+		trace("store: vote created")
+	}
+	return k, err
 }
 
 func (g *gormStore) GetVote(key string) (*database.Vote, error) {
 	var v database.Vote
 	res := g.db.Where("key = ?", key).Take(&v)
 	if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+		trace("store: vote load miss (user key)")
 		return nil, ErrNotFound
 	}
 	if res.Error != nil {
 		return nil, res.Error
 	}
+	trace("store: vote loaded (user key)")
 	return &v, nil
 }
 
@@ -270,11 +290,13 @@ func (g *gormStore) GetVoteAdmin(key string) (*database.Vote, error) {
 	var v database.Vote
 	res := g.db.Where("admin_key = ?", key).Take(&v)
 	if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+		trace("store: vote load miss (admin key)")
 		return nil, ErrNotFound
 	}
 	if res.Error != nil {
 		return nil, res.Error
 	}
+	trace("store: vote loaded (admin key)")
 	return &v, nil
 }
 
@@ -302,9 +324,11 @@ func (g *gormStore) UpdateVote(v *database.Vote) error {
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
+		trace("store: vote update conflict (stale generation %d)", v.Generation)
 		return ErrConflict
 	}
 	v.Generation++
+	trace("store: vote saved (generation %d)", v.Generation)
 	return nil
 }
 
@@ -324,7 +348,11 @@ func (g *gormStore) DeleteVote(key string) error {
 			return err
 		}
 	}
-	return g.db.Where("key = ?", key).Delete(&database.Vote{}).Error
+	if err := g.db.Where("key = ?", key).Delete(&database.Vote{}).Error; err != nil {
+		return err
+	}
+	trace("store: vote deleted")
+	return nil
 }
 
 // voteImageIDs collects the distinct image IDs a choice list names.
@@ -350,18 +378,24 @@ func (g *gormStore) PutVoteImage(id string, thumb, full []byte, created time.Tim
 		{ID: id, Kind: database.VoteImageKindThumb, Data: thumb, Created: created},
 		{ID: id, Kind: database.VoteImageKindFull, Data: full, Created: created},
 	}
-	return g.db.Create(&rows).Error
+	if err := g.db.Create(&rows).Error; err != nil {
+		return err
+	}
+	trace("store: option image stored (thumb %d B, full %d B)", len(thumb), len(full))
+	return nil
 }
 
 func (g *gormStore) GetVoteImage(id, kind string) ([]byte, error) {
 	var img database.VoteImage
 	res := g.db.Where("id = ? AND kind = ?", id, kind).Take(&img)
 	if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+		trace("store: option image miss (%s)", kind)
 		return nil, ErrNotFound
 	}
 	if res.Error != nil {
 		return nil, res.Error
 	}
+	trace("store: option image loaded (%s)", kind)
 	return img.Data, nil
 }
 
@@ -371,7 +405,11 @@ func (g *gormStore) DeleteVoteImages(ids []string) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return g.db.Where("id IN ?", ids).Delete(&database.VoteImage{}).Error
+	if err := g.db.Where("id IN ?", ids).Delete(&database.VoteImage{}).Error; err != nil {
+		return err
+	}
+	trace("store: %d option image(s) deleted", len(ids))
+	return nil
 }
 
 // VoteImageInfos lists every stored image — one entry per ID (the thumb
