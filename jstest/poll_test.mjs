@@ -1,5 +1,6 @@
-// poll.js — the meeting page's answers form row: the green / yellow mark
-// toggles, the hidden state inputs, and the single-slot grey-out.
+// poll.js — the meeting page's answers form row: the green / yellow / red
+// mark toggles (red "no" is an explicit stored mark), the hidden state
+// inputs, and the single-slot grey-out.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { boot, settled, click } from "./harness.mjs";
@@ -14,6 +15,7 @@ function formCell(slot, { status = "", yellow = true } = {}) {
 	<div class="mark-stack">
 	  <button type="button" class="mark mark-g" aria-pressed="false">✓</button>
 	  ${yellow ? '<button type="button" class="mark mark-y" aria-pressed="false">(✓)</button>' : ""}
+	  <button type="button" class="mark mark-r" aria-pressed="${status === "r" ? "true" : "false"}">✗</button>
 	</div>
   </td>`;
 }
@@ -60,9 +62,43 @@ test("a green mark toggles on and off", async (t) => {
 	assert.equal(c.getAttribute("data-status"), "");
 	assert.equal(c.querySelector("input").value, "");
 	assert.equal(c.querySelector(".mark-g").getAttribute("aria-pressed"), "false");
-	// an unmarked form cell stays neutral — no red tint
+	// clearing returns the cell to neutral — no tint, no pressed button
 	assert.ok(!c.classList.contains("st-g"));
 	assert.ok(!c.classList.contains("st-r"));
+	assert.equal(c.querySelector(".mark-r").getAttribute("aria-pressed"), "false");
+});
+
+// The red "no" mark toggles like the others: an unmarked cell starts
+// neutral, a press stores "r" (red tint, pressed ✗), a second press
+// clears it back to neutral. In a single-slot poll a "no" does not grey
+// out the other cells — only a green signup does.
+test("the red no mark toggles and never marks a single-slot poll", async (t) => {
+	let w = await page();
+	let c = cells(w)[0];
+	assert.ok(!c.classList.contains("st-r"));
+	assert.equal(c.querySelector(".mark-r").getAttribute("aria-pressed"), "false");
+	click(w, c.querySelector(".mark-r"));
+	assert.equal(c.getAttribute("data-status"), "r");
+	assert.equal(c.querySelector("input").value, "r");
+	assert.ok(c.classList.contains("st-r"));
+	assert.equal(c.querySelector(".mark-r").getAttribute("aria-pressed"), "true");
+	click(w, c.querySelector(".mark-r"));
+	assert.equal(c.getAttribute("data-status"), "");
+	assert.equal(c.querySelector("input").value, "");
+	assert.ok(!c.classList.contains("st-r"));
+	assert.equal(c.querySelector(".mark-r").getAttribute("aria-pressed"), "false");
+
+	w = await page({ single: true });
+	c = cells(w)[1];
+	click(w, c.querySelector(".mark-r"));
+	assert.equal(c.getAttribute("data-status"), "r");
+	assert.ok(!cells(w)[0].classList.contains("greyed"));
+	assert.ok(!cells(w)[2].classList.contains("greyed"));
+	// a green signup (over the "no") greys out the other cells
+	click(w, c.querySelector(".mark-g"));
+	assert.equal(c.getAttribute("data-status"), "g");
+	assert.ok(cells(w)[0].classList.contains("greyed"));
+	assert.ok(cells(w)[2].classList.contains("greyed"));
 });
 
 test("yellow toggles, and a mark switches between the two", async (t) => {

@@ -58,11 +58,14 @@ type respCol struct {
 	IsOwn    bool
 	Marks    []string // per slot: "g" | "y" | "" (the form row's hidden-input values)
 	Syms     []string // per slot: the mark glyph in a static row's cell
-	Csls     []string // per slot: g | y | r (static row cells: r renders red + ✗)
-	Fcls     []string // per slot: st-g | st-y | "" (form cells: unmarked stays neutral)
+	Csls     []string // per slot: g | y | r | "" (static row cells: r renders red + ✗, "" neutral)
+	Fcls     []string // per slot: st-g | st-y | st-r | "" (form cells: unmarked stays neutral)
 	PressG   []string
 	PressY   []string
-	Last     bool // set on the last respondent row (the table's last content row when the totals are hidden)
+	// PressR: the red "no" button's pressed state — set only while the
+	// slot is explicitly marked "r" (an unmarked slot is neutral).
+	PressR []string
+	Last   bool // set on the last respondent row (the table's last content row when the totals are hidden)
 }
 
 // meetingPage is the meeting page's page data (the timezone, the table
@@ -200,8 +203,10 @@ func meetingHandler(c fiber.Ctx) error {
 			return "✓", "g"
 		case "y":
 			return "(✓)", "y"
+		case "r":
+			return "✗", "r"
 		}
-		return "✗", "r"
+		return "", "" // unmarked: neutral, no glyph
 	}
 	slots := make([]formSlot, 0, len(dates))
 	for _, d := range dates {
@@ -286,20 +291,22 @@ func meetingHandler(c fiber.Ctx) error {
 		fcls := make([]string, len(dates))
 		pg := make([]string, len(dates))
 		py := make([]string, len(dates))
+		pr := make([]string, len(dates))
 		for j, d := range dates {
 			v := shown[i].Marks[slotKey(d)]
 			marks[j] = v
 			s, cl := markSym(v)
 			syms[j] = s
 			csls[j] = cl
-			if cl != "r" {
-				fcls[j] = "st-" + cl // form cells: unmarked stays neutral, no red
+			if cl != "" {
+				fcls[j] = "st-" + cl // unmarked stays neutral (no class)
 			}
 			pg[j] = pressAttr(v == "g")
 			py[j] = pressAttr(v == "y")
+			pr[j] = pressAttr(v == "r")
 		}
 		cols = append(cols, respCol{ID: shown[i].ID, Name: shown[i].Name, IsOwn: shown[i].ID == identity,
-			Marks: marks, Syms: syms, Csls: csls, Fcls: fcls, PressG: pg, PressY: py})
+			Marks: marks, Syms: syms, Csls: csls, Fcls: fcls, PressG: pg, PressY: py, PressR: pr})
 	}
 	if len(cols) > 0 {
 		cols[len(cols)-1].Last = true
@@ -363,11 +370,19 @@ func meetingHandler(c fiber.Ctx) error {
 		submitKey = "meet.saveChanges"
 	}
 	// The .ics download on this link: the viewer's own single-slot choice
-	// (single-signup) or the poll's final slots (a closed regular poll),
-	// shown while the answers table shows (closed polls, open and
-	// not-ended ones).
+	// (single-signup — their "yes" mark; explicit "no" marks are not a
+	// meeting) or the poll's final slots (a closed regular poll), shown
+	// while the answers table shows (closed polls, open and not-ended
+	// ones).
+	ownYes := false
+	for _, v := range marksOf(own) {
+		if v == "g" {
+			ownYes = true
+			break
+		}
+	}
 	var icsLink string
-	if (closed || !ended) && ((m.SingleSignup && own != nil) || len(m.FinalSlots) > 0) {
+	if (closed || !ended) && ((m.SingleSignup && ownYes) || len(m.FinalSlots) > 0) {
 		icsLink = "/meet/" + viewKey + "/ics"
 	}
 	return renderPage(c, "meet", "pagetitle.meet", m.Title, &pageData{
@@ -444,6 +459,19 @@ func meetingHandler(c fiber.Ctx) error {
 // for a regular poll, its final slots. No downloadable slot, no file:
 // a 404. A plain 404, like the other capability-adjacent read and the
 // answer/lifecycle endpoints.
+// marksOf is the answer's mark values (empty while the answer is nil),
+// for the calls that only care about the values, not the slot keys.
+func marksOf(a *database.Answer) []string {
+	if a == nil {
+		return nil
+	}
+	values := make([]string, 0, len(a.Marks))
+	for _, v := range a.Marks {
+		values = append(values, v)
+	}
+	return values
+}
+
 func meetIcsHandler(c fiber.Ctx) error {
 	m, _, err := resolveMeeting(c.Params("+"))
 	if err != nil {
@@ -466,7 +494,9 @@ func meetIcsHandler(c fiber.Ctx) error {
 			return notFoundHandler(c)
 		}
 		for k, v := range a.Marks {
-			if v == "" {
+			// Only the "yes" (g) mark is a signed-up slot — an explicit
+			// "no" (r) is a rejection, not a meeting to download.
+			if v != "g" {
 				continue
 			}
 			// slotKey is the mark key's format (the slot's absolute UTC

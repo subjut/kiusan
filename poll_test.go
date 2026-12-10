@@ -209,12 +209,12 @@ func runPollSuite(t *testing.T) {
 	}
 	bPre := p.body(p.get("/meet/"+mA.Key, cookie+"="+alice))
 	absent(bPre, "Edit poll")
-	// The fresh form row carries no "no" button and unmarked cells stay
-	// neutral (no st-r tint) — the red ✗ appears only in the
-	// submitted-answers rows.
-	absent(bPre, "mark-r")
-	absent(bPre, "form-cell st-r")
+	// The fresh form row's cells stay neutral until the viewer marks
+	// something — the "no" is an explicit stored mark, not the default:
+	// the ✗ button is present, unpressed, no red tint.
+	contains(bPre, "mark-r")
 	contains(bPre, `class="cell form-cell"`)
+	absent(bPre, "form-cell st-r")
 	contains(bPre, `data-i18n="meet.legend"`)
 	if got := r.Header.Get("X-Frame-Options"); got != "DENY" {
 		t.Fatalf("X-Frame-Options: %q, want DENY", got)
@@ -368,7 +368,8 @@ func runPollSuite(t *testing.T) {
 	bC := p.body(p.get("/meet/"+mC.Key, cc+"="+cy))
 	contains(bC, `data-single="true"`)
 	absent(bC, "mark-y")
-	absent(bC, "mark-r")
+	contains(bC, "mark-r")
+	contains(bC, `class="cell form-cell"`)
 	absent(bC, "form-cell st-r")
 	// A single-signup poll carries no totals rows at all.
 	absent(bC, "totals-row")
@@ -389,9 +390,17 @@ func runPollSuite(t *testing.T) {
 	if len(gotC.Answers) != 1 || gotC.Answers[0].Name != "Cy" || len(gotC.Answers[0].Marks) != 1 || gotC.Answers[0].Marks[s1] != "g" {
 		t.Fatalf("single-slot answer stored wrong: %+v", gotC.Answers)
 	}
-	// The unmarked slot renders red with an ✗ in the result matrix —
-	// "no" is the absence of a mark, and the display keeps the red.
+	// An untouched slot renders neutral in the result matrix — red only
+	// shows for an explicit "no".
+	absent(p.body(p.get("/meet/"+mC.Key, cc+"="+cy)), `td class="cell st-r"`)
+	// An explicit "no" is stored like any other mark (and does not count
+	// against the single signup).
+	status(postC("name=Cy&csrftoken="+csrfToken(cy)+"&a"+s1+"=g&a"+s2+"=r"), http.StatusSeeOther)
 	contains(p.body(p.get("/meet/"+mC.Key, cc+"="+cy)), `td class="cell st-r"`)
+	gotC, _ = db.Get(mC.Key)
+	if gotC.Answers[0].Marks[s2] != "r" {
+		t.Fatalf("the explicit no is not stored: %+v", gotC.Answers)
+	}
 
 	// ---- back to poll A: editing the own answer ----
 	status(p.post("/meet/"+mA.Key+"/answer",
@@ -714,11 +723,13 @@ func runPollSuite(t *testing.T) {
 	contains(bFinUser, `class="final-footer-row"`)
 	contains(bFinUser, `class="final-mark-text"`)
 	if bobAns := findAnswer(gotA.Answers, bob); bobAns != nil {
-		cls := map[string]string{"g": "g", "y": "y"}[bobAns.Marks[sA]]
-		if cls == "" {
-			cls = "r"
+		// A final slot cell carries the respondent's mark class (or is
+		// neutral while unmarked) plus the final frame.
+		want := `cell final`
+		if mk := bobAns.Marks[sA]; mk != "" {
+			want = `cell st-` + mk + ` final`
 		}
-		contains(bFinUser, `cell st-`+cls+` final`)
+		contains(bFinUser, want)
 	}
 	for _, gone := range []string{`final-btn`, `final-form`, `reopen-warning`} {
 		absent(bFinUser, gone)

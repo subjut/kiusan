@@ -20,8 +20,11 @@ GORM schemas are auto-migrated at startup (additive-only).
 Feature state (see `static/index.html`):
 - "Schedule Meetings" — implemented end to end: the create/edit form
   (`/meet-form`), the two-link meeting page (respondent answer form
-  with green/yellow marks — no "no" button; unmarked slots render red
-  in the matrix —, submitted-answers matrix, admin link boxes, poll
+  with the green / yellow / red mark toggles — the red ✗ "no" is an
+  explicit stored mark, toggled like the others; unmarked slots
+  render neutral (no tint, no glyph) in both form row and matrix —,
+  submitted-answers matrix, admin link
+  boxes, poll
   edit, answer management), the per-poll identity cookie with CSRF
   token, poll expiry, the prefilled poll edit that keeps both links,
   and the admin-side poll lifecycle (close / re-open / delete, with a
@@ -44,7 +47,8 @@ Feature state (see `static/index.html`):
   finals set warns and clears them, and single-signup polls carry no
   final marks. Both meeting pages offer a `.ics` download where the
   content rules carry a slot: a single-signup poll's viewer gets their
-  own marked slot (the identity cookie is read, not minted), a closed
+  own "yes" slot (the identity cookie is read, not minted; a slot they
+  merely marked "no" is not downloadable), a closed
   regular poll's finals are public — zero-length events in the poll's
   zone (date-only slots all-day), named from the title's slug.
 - "Vote on Something" — implemented end to end: the create/edit form
@@ -314,8 +318,10 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   on-pickup show, the stay-put over the row gaps, the nearest-midpoint
   flip) + the hidden-field reindex, the mode-checkbox interlock, the
   character counters), the poll
-  answers-table behaviour (the mark toggles, mark switching, the neutral unmarked
-  state, the submitted-rows-untouched invariant, the single-slot
+  answers-table behaviour (the mark toggles, mark switching, the
+  explicit red no mark (toggles like the others — a "no" is stored
+  like any mark, unmarked cells stay neutral — and a "no" never marks a
+  single-slot poll), the submitted-rows-untouched invariant, the single-slot
   grey-out incl. the disabled-button guard, the edit-row prefill, the
   sticky-header activation (the `table-sticky` class + the measured
   `--th-*` offset vars), the totals toggle (the collapsed default, the
@@ -892,7 +898,15 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   a warm dark theme that re-targets the same tokens — see Gotchas →
   Theme), a single teal accent, semantic green/amber/red answer marks
   (dark glyph on light tint in light mode, light glyph on dark tint in
-  dark mode), the final-mark columns' accent tint + 2px accent frame
+  dark mode — the form's mark toggles are compact 34px chips, so a
+  three-mark stack stays tight; an *unpressed* toggle's glyph already
+  carries its mark's color (the tint appears only when pressed — the
+  button background and the cell stay neutral), and the hover tints
+  the chip its mark's own color (a pressed chip under the cursor
+  deepens it via the `--mark-*-bg-hover` tokens), so the hover reads
+  the same on set and unset values), the
+  final-mark columns' accent tint +
+  2px accent frame
   (`.final`, the corners following `--radius-card` where the frame
   touches the table's right edge), the cell-drawn table box — border,
   corners, and surface fill on the cells (the scroll box is a bare
@@ -1290,14 +1304,25 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   editing the poll (adding/removing slots) never shifts stored marks;
   `pruneAnswers` drops marks for slots that no longer exist, and both
   links survive every edit.
-- **Marks: no "no" button**: the form cells offer only the green / yellow
-  toggles; "no" is the *absence* of a mark — `collectMarks` accepts
-  `""`, `g`, `y` only, and the stored answer map keeps no `r`. Unmarked
-  form cells render neutral (no `st-r`; `respCol.Fcls` maps unmarked to
-  an empty class), while the submitted-answers rows keep the red tint +
-  ✗ (`respCol.Csls`). Toggling a mark off clears it to the neutral
-  state. The small legend above the table (`meet.legend`) documents the
-  glyphs, which are rendered at 1.25rem inside the fixed 44px columns.
+- **Marks: the explicit red "no"**: the form cells offer the green /
+  yellow / red toggles, and the red ✗ "no" is a *stored mark* in its
+  own right (a vote's explicit no is the same idea — a prior design
+  made red the unmarked state; that was walked back). `collectMarks`
+  accepts `""`, `g`, `y`, `r`; pressing a mark's button toggles it, so
+  "no" is set and cleared exactly like green/yellow. Unmarked cells
+  are *neutral* — no tint, no glyph, no pressed button (`respCol.Fcls`
+  / `Csls` carry `st-` only for a set mark; a cell's class list is
+  built with `{{if …}}` guards around `st-{{…}}` so a neutral cell
+  never renders `class="cell st-"`). Single-signup: a "no" never
+  counts as a signup, so an answer may carry any number of `r` plus
+  at most one `g` (a `y` is rejected); a `g` mark greys out the rest
+  of the form row, an `r` does not. The `.ics` download is the viewer's
+  *yes* slot only (the handler filters the marks to `g`, the link
+  renders while a `g` exists — `ownYes` + `marksOf`). Totals count `g`
+  and `g`+`y` as before; `r` and empty are uncounted. The small legend
+  above the table (`meet.legend`) documents the glyphs, which are
+  rendered at 1.25rem inside the fixed 44px columns (the buttons are
+  34px chips — see the `style.css` layout note).
 - **The edit form row is the table's last respondent row**: when
   editing an answer (`?edit=<id>`), the respondent's row is *not*
   rendered in place — it is skipped in the `{{range .Cols}}` loop and

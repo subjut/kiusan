@@ -468,8 +468,12 @@ func TestCollectMarks(t *testing.T) {
 	if msg != "" || len(marks) != 0 {
 		t.Fatalf("no marks: %+v, %q", marks, msg)
 	}
-	if _, msg = probe(m, "a"+slot1+"=r"); msg != "Invalid answer option" {
-		t.Fatalf("a red mark is never submitted, %q", msg)
+	marks, msg = probe(m, "a"+slot1+"=r")
+	if msg != "" || marks[slot1] != "r" || len(marks) != 1 {
+		t.Fatalf("an explicit no is a stored mark: %+v, %q", marks, msg)
+	}
+	if _, msg = probe(m, "a"+slot1+"=x"); msg != "Invalid answer option" {
+		t.Fatalf("an unknown mark is rejected, %q", msg)
 	}
 
 	if marks, msg := probe(single, "a"+slot1+"=y"); msg != "This poll allows signing up for only one time slot" {
@@ -481,6 +485,13 @@ func TestCollectMarks(t *testing.T) {
 	marks, msg = probe(single, "a"+slot1+"=g")
 	if msg != "" || len(marks) != 1 {
 		t.Fatalf("single-signup with one green: %+v, %q", marks, msg)
+	}
+	marks, msg = probe(single, "a"+slot1+"=r&a"+slot2+"=r")
+	if msg != "" || len(marks) != 2 {
+		t.Fatalf("a single-signup may carry as many nos as it likes: %+v, %q", marks, msg)
+	}
+	if marks, msg := probe(single, "a"+slot1+"=g&a"+slot2+"=r"); msg != "" || len(marks) != 2 {
+		t.Fatalf("a no does not count against the single signup: %+v, %q", marks, msg)
 	}
 }
 

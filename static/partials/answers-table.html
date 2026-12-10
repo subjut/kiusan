@@ -58,7 +58,7 @@
 				{{$col.Name}}{{if $col.IsOwn}} <span data-i18n="meet.you">{{$.T "meet.you"}}</span>{{end}}
 			</td>
 			{{range $j, $sym := $col.Syms}}
-			<td class="cell st-{{index $col.Csls $j}}{{if final $.Final (index $.Slots $j).Key}} final{{end}}">{{.}}</td>
+			<td class="cell{{if index $col.Csls $j}} st-{{index $col.Csls $j}}{{end}}{{if final $.Final (index $.Slots $j).Key}} final{{end}}">{{.}}</td>
 			{{end}}
 		</tr>
 		{{end}}
@@ -74,6 +74,7 @@
 				<div class="mark-stack">
 					<button type="button" class="mark mark-g" aria-pressed="false">&#10003;</button>
 					{{if not $.Single}}<button type="button" class="mark mark-y" aria-pressed="false">(&#10003;)</button>{{end}}
+					<button type="button" class="mark mark-r" aria-pressed="false">&#10007;</button>
 				</div>
 			</td>
 			{{end}}
@@ -89,6 +90,7 @@
 				<div class="mark-stack">
 					<button type="button" class="mark mark-g" aria-pressed="{{index $.FormCol.PressG $j}}">&#10003;</button>
 					{{if not $.Single}}<button type="button" class="mark mark-y" aria-pressed="{{index $.FormCol.PressY $j}}">(&#10003;)</button>{{end}}
+					<button type="button" class="mark mark-r" aria-pressed="{{index $.FormCol.PressR $j}}">&#10007;</button>
 				</div>
 			</td>
 			{{end}}

@@ -206,16 +206,19 @@ func validName(raw string) (string, string) {
 }
 
 // collectMarks reads the per-slot answer fields (name="a<slotkey>") of a
-// submission and returns the marked slots plus a 400 message on violation.
-// In single-slot polls only "g" is accepted and at most one slot may be
-// marked — the client-side greying is UI, this is the tamper guard.
+// submission and returns the marked slots plus a 400 message on
+// violation. Marks are "g" (available), "y" (maybe), and "r" (not
+// available) — an explicit "no", stored like the others; an empty value
+// is an unmarked (neutral) slot. In single-slot polls at most one slot
+// may carry a "g" (a "y" is rejected outright, an "r" is free) — the
+// client-side greying is UI, this is the tamper guard.
 func collectMarks(c fiber.Ctx, m *database.Meeting) (map[string]string, string) {
 	marks := make(map[string]string, len(m.Dates))
 	greens := 0
 	for _, slot := range m.Dates {
 		v := c.FormValue("a" + slotKey(slot))
 		switch v {
-		case "", "g", "y":
+		case "", "g", "y", "r":
 		default:
 			return nil, "Invalid answer option"
 		}

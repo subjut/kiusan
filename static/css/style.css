@@ -58,13 +58,17 @@
 		--danger-hover: #991b1b;
 		--on-danger: #ffffff;
 
-		/* semantic answer marks — dark glyph on a light tint (AA) */
+		/* semantic answer marks — dark glyph on a light tint (AA); the
+		   -bg-hover tints deepen a pressed chip under the cursor */
 		--mark-green-text: #15803d;
 		--mark-green-bg: #dcfce7;
+		--mark-green-bg-hover: #bbf7d0;
 		--mark-amber-text: #92400e;
 		--mark-amber-bg: #fef3c7;
+		--mark-amber-bg-hover: #fde68a;
 		--mark-red-text: #b91c1c;
 		--mark-red-bg: #fee2e2;
+		--mark-red-bg-hover: #fecaca;
 
 		/* shape + elevation */
 		--radius-card: 16px;
@@ -118,13 +122,17 @@
 		--danger-hover: #fca5a5;
 		--on-danger: #450a0a;
 
-		/* semantic answer marks — light glyph on a dark tint (AA) */
+		/* semantic answer marks — light glyph on a dark tint (AA); the
+		   -bg-hover tints brighten a pressed chip under the cursor */
 		--mark-green-text: #86efac;
 		--mark-green-bg: #0f2e1a;
+		--mark-green-bg-hover: #1b462c;
 		--mark-amber-text: #fcd34d;
 		--mark-amber-bg: #2e2410;
+		--mark-amber-bg-hover: #4a3a1c;
 		--mark-red-text: #fca5a5;
 		--mark-red-bg: #331512;
+		--mark-red-bg-hover: #532520;
 
 		/* elevation (darker, more opaque on dark surfaces) */
 		--shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -159,13 +167,17 @@
 	--danger-hover: #fca5a5;
 	--on-danger: #450a0a;
 
-	/* semantic answer marks — light glyph on a dark tint (AA) */
+	/* semantic answer marks — light glyph on a dark tint (AA); the
+	   -bg-hover tints brighten a pressed chip under the cursor */
 	--mark-green-text: #86efac;
 	--mark-green-bg: #0f2e1a;
+	--mark-green-bg-hover: #1b462c;
 	--mark-amber-text: #fcd34d;
 	--mark-amber-bg: #2e2410;
+	--mark-amber-bg-hover: #4a3a1c;
 	--mark-red-text: #fca5a5;
 	--mark-red-bg: #331512;
+	--mark-red-bg-hover: #532520;
 
 	/* elevation (darker, more opaque on dark surfaces) */
 	--shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -702,23 +714,39 @@
 	/* ---- mark toggles (form-row cells) ---------------------------------- */
 	/* flat, borderless toggles: the unpressed state is just the glyph in
 	   the cell, so nothing meets the cell borders. The glyph is
-	   deliberately large — the buttons are the only way to answer. The box
-	   stays the 44px slot (width: 100%), so bigger glyphs do not widen the
-	   table. The pressed state paints a chip 3px inside the cell edges
-	   (padding + background-clip: content-box), never touching the grid */
+	   deliberately large — the buttons are the only way to answer. The
+	/* button spans the 44px slot's width but stays a compact 34px chip
+	   (not a 44px square), so a three-mark stack — the meeting's yes /
+	   maybe / no, the vote's yes-maybe-no — stays tight. The pressed state
+	   paints a chip 3px inside the button edges (padding +
+	   background-clip: content-box), never touching the grid */
 	button.mark {
 		font-size: 1.25rem;
 		line-height: 1;
 		width: 100%;
-		aspect-ratio: 1;
+		height: 34px;
 		padding: 3px;
 		border: 0;
 		border-radius: 8px;
 		background: transparent;
 		background-clip: content-box;
-		color: var(--text-2);
 		cursor: pointer;
 		transition: background-color 0.12s ease, color 0.12s ease;
+	}
+
+	/* unpressed glyphs already carry their mark's color — the row reads
+	   as yes / maybe / no at a glance; the tint appears only when pressed
+	   (the pressed rules below keep their own color, higher specificity) */
+	button.mark-g {
+		color: var(--mark-green-text);
+	}
+
+	button.mark-y {
+		color: var(--mark-amber-text);
+	}
+
+	button.mark-r {
+		color: var(--mark-red-text);
 	}
 
 	/* the mark toggles stack vertically, one button per line */
@@ -731,11 +759,21 @@
 		min-height: 44px;
 	}
 
-	/* hover: a quiet full-cell tint so the tap area reads as clickable —
-	   suppressed on the pressed cells, whose chip is the state */
-	button.mark:hover:not(:disabled):not([aria-pressed="true"]) {
-		background-color: var(--bg);
-		color: var(--text);
+	/* hover: the chip tints its mark's own color while unpressed — a
+	   neutral cell reads the tap area in both themes (the old --bg tint
+	   was barely visible on the surface) — while a pressed chip keeps its
+	   state and the -hover rules below deepen it, so the "toggle it off"
+	   tap reads the same as any other */
+	button.mark-g:hover:not(:disabled) {
+		background-color: var(--mark-green-bg-hover);
+	}
+
+	button.mark-y:hover:not(:disabled) {
+		background-color: var(--mark-amber-bg-hover);
+	}
+
+	button.mark-r:hover:not(:disabled) {
+		background-color: var(--mark-red-bg-hover);
 	}
 
 	button.mark:disabled {
@@ -761,10 +799,28 @@
 		font-weight: 600;
 	}
 
+	/* a pressed chip under the cursor: the tint deepens, the hover on an
+	   already-set value is no different from the hover on an unset one */
+	button.mark-g[aria-pressed="true"]:hover:not(:disabled) {
+		background-color: var(--mark-green-bg-hover);
+	}
+
+	button.mark-y[aria-pressed="true"]:hover:not(:disabled) {
+		background-color: var(--mark-amber-bg-hover);
+	}
+
+	button.mark-r[aria-pressed="true"]:hover:not(:disabled) {
+		background-color: var(--mark-red-bg-hover);
+	}
+
 	/* the mark legend above the answers table: tiny and quiet — it
-	   documents the glyphs, it is not content */
+	   documents the glyphs, it is not content. Indented to the name
+	   column's text (the base cell's 0.75rem left padding, like the
+	   totals caption) so it does not stick out past the box's rounded
+	   left edge */
 	.legend {
 		margin: 0 0 0.375rem;
+		padding-left: 0.75rem;
 		font-size: 0.75rem;
 		color: var(--text-2);
 	}
@@ -1236,13 +1292,11 @@
 		vertical-align: bottom;
 	}
 
-	/* uniform mark buttons: the 44px square of the meeting's slot cells,
-	   independent of the (wider) choice column width, so the stack — and
-	   the form row — stays the same height in every column */
+	/* uniform mark buttons: the meeting's slot width at the shared 34px
+	   chip height, independent of the (wider) choice column width, so the
+	   stack — and the form row — stays the same height in every column */
 	.answers-table.vote-table button.mark {
 		width: 44px;
-		height: 44px;
-		aspect-ratio: auto;
 	}
 
 	/* free-text note cells wrap like the option headers: the same 25ch
