@@ -4,14 +4,19 @@
      position — and, below both, the totals rows (one per counted mark,
      the row's highest cells in the accent, none while the totals are
      hidden for the view: a single-signup poll, the user page of a poll
-     with hidden respondents). The form row renders only while the poll
-     is open (FormID / FormNew set by the handler) and the row's
-     edit/delete icons only then, too — on a closed poll the table renders
-     as a static matrix. */}}
+     with hidden respondents). The totals block is collapsible: it
+     starts collapsed (the table's totals-collapsed class) and the
+     totals-gap row — now carrying the "Total" + chevron caption
+     button — flips it; page.js wires the toggle (the frame's bottom
+     edge, the pre-footer class, moves with the state). The form row
+     renders only while the poll is open (FormID / FormNew set by the
+     handler) and the row's edit/delete icons only then, too — on a
+     closed poll the table renders as a static matrix. */}}
 <p class="legend" data-i18n="meet.legend">{{.T "meet.legend"}}</p>
+{{if .Totals}}<noscript><link rel="stylesheet" href="/css/totals-noscript.css"></noscript>{{end}}
 <div class="table-breakout">
 	<div class="table-scroll" tabindex="0" role="region" aria-label="{{.TableAria}}" data-i18n-aria="meet.tableAria">
-		<table class="answers-table">
+		<table class="answers-table totals-collapsed" data-totals-key="{{.TotalsKey}}">
 		<thead>
 		{{if .HasTime}}
 		<tr>
@@ -40,7 +45,7 @@
 		{{/* the edited row renders as the table's last row (next to the
 		     save/cancel bar below the answers); skipped in place */}}
 		{{else}}
-		<tr{{if or $col.IsOwn (and $col.Last (not $.Totals) $.HasFooter)}} class="{{if $col.IsOwn}}own {{end}}{{if and $col.Last (not $.Totals) $.HasFooter}}pre-footer{{end}}"{{end}}>
+		<tr{{if or $col.IsOwn (and $col.Last (not $.FormNew) (not $.FormID) (or $.HasFooter $.Totals))}} class="{{if $col.IsOwn}}own {{end}}{{if and $col.Last (not $.FormNew) (not $.FormID) $.HasFooter}}pre-footer{{end}}{{if and $col.Last (not $.FormNew) (not $.FormID) $.Totals}} last-row{{end}}"{{end}}>
 			<td>
 				{{if and (or $.IsAdmin $col.IsOwn) (not $.Ended) (not $.Closed)}}
 				<a class="icon-btn" href="{{$.SelfLink}}?edit={{$col.ID}}" title="{{$.EditAnswer}}" aria-label="{{$.EditAnswer}}" data-i18n-title="meet.editAnswer" data-i18n-aria="meet.editAnswer">
@@ -59,7 +64,7 @@
 		{{end}}
 		{{end}}
 		{{if $.FormNew}}
-		<tr class="form-row">
+		<tr class="form-row{{if and $.Totals $.HasFooter}} pre-footer{{end}}">
 			<td>
 				<input type="text" id="name" name="name" aria-label="{{.NameAria}}" data-i18n-aria="meet.nameAria" maxlength="50" placeholder="{{.NamePh}}" data-i18n-ph="meet.namePh" required>
 			</td>
@@ -74,7 +79,7 @@
 			{{end}}
 		</tr>
 		{{else if $.FormID}}
-		<tr class="form-row">
+		<tr class="form-row{{if and $.Totals $.HasFooter}} pre-footer{{end}}">
 			<td>
 				<input type="text" id="name" name="name" aria-label="{{$.NameAria}}" data-i18n-aria="meet.nameAria" maxlength="50" value="{{$.FormName}}" required>
 			</td>
@@ -91,17 +96,25 @@
 		{{end}}
 		{{if $.Totals}}
 
-		{{/* the gap row sets the totals block off from the answers
+		{{/* the totals-gap row is the totals' toggle: the "Total" word +
+	     chevron caption button sits where the block starts, borderless
+	     while the block is collapsed (the default), the divider + box
+	     edges returning while it is open. Per-column cells keep the
+	     table rectangular (the tableShape guard). */}}
 
-	     (border-collapsed tables can't take row margins); its bottom
+		<tr class="totals-gap">
 
-	     border is the grid line above the totals block, and the final
+			<td>
 
-	     column's cells keep the frame's edges + tint through it */}}
+				<button type="button" class="totals-toggle" aria-expanded="false">
 
-		<tr class="totals-gap" aria-hidden="true">
+					<span data-i18n="totals.total">{{$.T "totals.total"}}</span>
 
-			<td></td>
+					<span class="totals-caret" aria-hidden="true"></span>
+
+				</button>
+
+			</td>
 
 			{{range $.Slots}}
 
@@ -113,7 +126,7 @@
 
 		{{end}}
 		{{range $row := $.Totals}}
-		<tr class="totals-row {{$row.Cls}}{{if and $row.Last $.HasFooter}} pre-footer{{end}}">
+		<tr class="totals-row {{$row.Cls}}">
 			<td>
 				<span data-i18n="totals.total">{{$.T "totals.total"}}</span>
 				<span class="totals-sym" title="{{$row.Name}}" data-i18n-title="{{$row.NameKey}}">{{$row.Sym}}{{if $row.Sym2}} <b class="totals-sym2">{{$row.Sym2}}</b>{{end}}</span>

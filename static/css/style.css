@@ -1018,25 +1018,49 @@
 	}
 
 	/* the totals block: one summary row per counted mark, always the
-	   table's last row(s) — below the form row. It reads as a quiet
-	   table footer: a 10px gap row sets it off from the answer rows
-	   (border-collapsed tables can't take row margins). As in the rest
-	   of the table, every horizontal grid line is the row above's
-	   border-bottom — the gap row's is the line above the totals block,
-	   so the totals cells carry no border-top of their own (a top
-	   border there would double the line between two totals rows), and
-	   the final column's cells keep the normal grid lines like every
-	   other column. The label cell is a muted "Total" prefix + the row's
-	   mark symbol
-	   in its mark color (a title tooltip names the mark, incl. the
-	   combined row's two glyphs), and plain cells stay dim (secondary
-	   text) so the row's highest cells — styled exactly like the answer
-	   cells (st-g / st-y / st-r tint + mark color) — are what the eye
-	   lands on (no highlight while every count is zero). */
+	   table's last row(s) — below the form row, set off by the
+	   totals-gap row (border-collapsed tables can't take row margins).
+	   The block is collapsible: it starts collapsed (the table's
+	   totals-collapsed class, server-rendered) and the "Total" +
+	   chevron caption button in the gap row flips it (page.js).
+	   Collapsed, the gap row is fully borderless on the page
+	   background, so the box reads as ending on the last content row;
+	   expanded, the divider (the gap's bottom border) + the box's side
+	   edges return and the totals rows appear below the caption. As in
+	   the rest of the table, every horizontal grid line is the row
+	   above's border-bottom — the gap row's is the line above the
+	   totals block, so the totals cells carry no border-top of their
+	   own (a top border there would double the line between two totals
+	   rows), and the final column's cells keep the normal grid lines
+	   like every other column. The label cell is a muted "Total" prefix
+	   + the row's mark symbol in its mark color (a title tooltip names
+	   the mark, incl. the combined row's two glyphs), and plain cells
+	   stay dim (secondary text) so the row's highest cells — styled
+	   exactly like the answer cells (st-g / st-y / st-r tint + mark
+	   color) — are what the eye lands on (no highlight while every
+	   count is zero). */
 	.answers-table tr.totals-gap td {
-		height: 10px;
 		padding: 0;
 		border: none;
+	}
+
+	/* the caption's "Total" aligns with the name column's text — the
+	   base cell's 0.75rem left padding — so it never touches the box's
+	   left edge (open, where the cell draws the border, or closed, where
+	   it sits borderless on the page background) */
+	.answers-table tr.totals-gap td:first-child {
+		padding-left: 0.75rem;
+	}
+
+	/* collapsed: the caption sits on the page background, outside the
+	   box — the surface fill stays on the content rows */
+	.answers-table.totals-collapsed tr.totals-gap td {
+		background: var(--bg);
+	}
+
+	/* expanded: the divider + the box's side edges run through the
+	   caption (the old gap strip) */
+	.answers-table:not(.totals-collapsed) tr.totals-gap td {
 		/* the grid line that sets the totals block off from the answers
 		   runs through the gap as a continuous bottom border — the only
 		   line every gap cell draws; the gap stays a clean strip without
@@ -1044,16 +1068,11 @@
 		border-bottom: 1px solid var(--border);
 	}
 
-	/* the box's side edges run through the gap, too — on the outer cells
-	   only (the first is the Name column, never final; the last carries
-	   the right edge like every other row); the inner strip stays free
-	   of grid lines (a final column's cell gets the transparent spacer,
-	   below) */
-	.answers-table tr.totals-gap td:first-child {
+	.answers-table:not(.totals-collapsed) tr.totals-gap td:first-child {
 		border-left: 1px solid var(--border);
 	}
 
-	.answers-table tr.totals-gap td:last-child {
+	.answers-table:not(.totals-collapsed) tr.totals-gap td:last-child {
 		border-right: 1px solid var(--border);
 	}
 
@@ -1063,8 +1082,84 @@
 	   and below — no visible line in the clean gap strip. The
 	   :not(:last-child) keeps the box's edge on a rightmost final
 	   column */
-	.answers-table tr.totals-gap td.final:not(:last-child) {
+	.answers-table:not(.totals-collapsed) tr.totals-gap td.final:not(:last-child) {
 		border-right: 1px solid transparent;
+	}
+
+	/* the "Total" caption button: a ghost button that reads as a
+	   continuation of the totals label cell (muted, semibold, tracked);
+	   the CSS chevron points up while the block is closed and flips
+	   with the state */
+	.answers-table .totals-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0;
+		padding: 6px 0;
+		border: none;
+		background: none;
+		font: inherit;
+		font-weight: 600;
+		letter-spacing: 0.02em;
+		color: var(--text-2);
+		cursor: pointer;
+	}
+
+	.answers-table .totals-toggle:hover {
+		color: var(--text);
+	}
+
+	.answers-table .totals-caret {
+		width: 0;
+		height: 0;
+		border-left: 5px solid transparent;
+		border-right: 5px solid transparent;
+		border-top: 5px solid currentColor;
+		transition: transform 0.15s ease;
+	}
+
+	.answers-table .totals-toggle[aria-expanded="true"] .totals-caret {
+		transform: rotate(180deg);
+	}
+
+	/* collapsed: the totals rows are out of the flow — the table ends
+	   on the last content row, whose border-bottom is the box's bottom
+	   edge */
+	.answers-table.totals-collapsed tr.totals-row {
+		display: none;
+	}
+
+	/* the revealed rows fade + slide in (the layout shift itself is
+	   instant — a table row's height doesn't animate portably); the
+	   motion respects the reduced-motion preference */
+	@media (prefers-reduced-motion: no-preference) {
+		@keyframes totals-reveal {
+			from {
+				opacity: 0;
+				transform: translateY(-4px);
+			}
+			to {
+				opacity: 1;
+				transform: none;
+			}
+		}
+
+		.answers-table:not(.totals-collapsed) tr.totals-row {
+			animation: totals-reveal 0.15s ease;
+		}
+	}
+
+	/* the collapsed box ends on its last content row: its bottom
+	   corners take the card radius (the pre-footer rule carries them
+	   while a footer row follows) */
+	.answers-table.totals-collapsed tr.form-row td:first-child,
+	.answers-table.totals-collapsed tr.last-row td:first-child {
+		border-bottom-left-radius: var(--radius-card);
+	}
+
+	.answers-table.totals-collapsed tr.form-row td:last-child,
+	.answers-table.totals-collapsed tr.last-row td:last-child {
+		border-bottom-right-radius: var(--radius-card);
 	}
 
 	.answers-table tr.totals-row td {

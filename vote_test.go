@@ -1047,6 +1047,15 @@ func TestVoteTotals(t *testing.T) {
 	if !hasClass(vrows[len(vrows)-2], "totals-row") || !hasClass(vrows[len(vrows)-1], "totals-row") {
 		t.Fatalf("the totals rows must be the table's last rows")
 	}
+	// The totals block is collapsible and starts collapsed: the table's
+	// totals-collapsed class + the gap row's "Total" + chevron toggle
+	// (aria-expanded=false initially).
+	if btn, collapsed := totalsToggle(vp); btn == nil || !collapsed {
+		t.Fatalf("totals toggle: the block must render collapsed by default (btn=%v collapsed=%v)", btn, collapsed)
+	}
+	if !strings.Contains(s, `class="totals-toggle" aria-expanded="false"`) {
+		t.Fatal("the totals toggle button must render with aria-expanded=false")
+	}
 	cYes, cNo := rowTds(vtrows[0]), rowTds(vtrows[1])
 	if got := nodeText(cYes[1]) + " " + nodeText(cYes[2]); got != "2 1" {
 		t.Fatalf("yes totals row: %q, want [2 1]", got)
@@ -1115,8 +1124,12 @@ func TestVoteTotals(t *testing.T) {
 	ftKey, _ := createVote(t, app, url.Values{"votetype": {"freetext"}})
 	r4, _ := app.Test(httptest.NewRequest(http.MethodGet, "/vote/"+ftKey, nil))
 	b4, _ := io.ReadAll(r4.Body)
-	if got := len(totalsRows(parsePage(t, string(b4)))); got != 0 {
+	ftPage := parsePage(t, string(b4))
+	if got := len(totalsRows(ftPage)); got != 0 {
 		t.Fatalf("free-text vote: the totals rows must not render, got %d", got)
+	}
+	if btn, _ := totalsToggle(ftPage); btn != nil {
+		t.Fatal("free-text vote: the totals toggle must not render without totals")
 	}
 
 	// ---- hidden respondents: admin page only ----

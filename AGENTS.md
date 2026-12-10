@@ -31,7 +31,12 @@ Feature state (see `static/index.html`):
   rows labelled a localized `Total` prefix + the mark's symbol (e.g.
   `Total ✓`, `Total ✓ (✓)`) — no totals on a single-signup poll, and
   none on the user page while respondents are hidden (the admin page
-  keeps them). A closed poll's admin may mark one or more slot columns
+  keeps them). The totals block is collapsible (see Gotchas → Totals
+  rows): it starts collapsed for every view, a "Total" caption with a
+  chevron beneath the table flips it open and closed, and the state
+  sticks per poll (a localStorage pin, both links sharing it — a
+  viewer who opened the block last keeps it open on later visits).
+  A closed poll's admin may mark one or more slot columns
   final (`Meeting.FinalSlots`) — the slot the meeting landed on —
   framed + labelled in both links' answers tables, with the admin's
   check-only toggle buttons in the table's footer row (see Gotchas →
@@ -60,9 +65,10 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   `Yes + Maybe` + `Maybe` in yes/maybe/no, `No` in yes/no and
   yes-maybe/no; none for free text) with the row's highest cells
   styled like the mark cells (green / amber / red tint + text), the
-  rows labelled `Total` + the mark's symbol — the admin page keeps
+  the rows labelled `Total` + the mark's symbol — the admin page keeps
   them while respondents are hidden or the vote form's hide-totals
-  option is on. An image option's column header renders the label above
+  option is on. The block is collapsible like the meeting's (see
+  Gotchas → Totals rows). An image option's column header renders the label above
   a ~64px thumbnail; clicking the thumbnail opens the full image in a
   lightbox (fit to the viewport, the greyed backdrop, Esc / × /
   backdrop close, the ←/→ keys + the prev/next arrows cycling; the
@@ -151,7 +157,8 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   lifecycle on the two-link model (identity cookie + CSRF, answering,
   visibility / hide-users, single-slot enforcement, the totals rows
   (placement below the form row, the max-cell highlight, the
-  single-signup / hide-users visibility), answer edit/delete, admin
+  single-signup / hide-users visibility, the collapsed-by-default
+  toggle pin), answer edit/delete, admin
   answer management, poll edit with stable links and mark pruning,
   expiry and prolongation, the admin poll lifecycle (close / re-open /
   delete, incl. the dedicated 404 page for deleted links), the
@@ -173,7 +180,8 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   freetext modes), the totals rows per voting type (the per-type row
   set, the max-cell highlight, no rows on free text, the hide-users
   and hide-totals admin visibility, the hide-totals option stored +
-  edit-preserved), and the edit semantics (stable option IDs,
+  edit-preserved, the collapsed-by-default toggle pin (incl. no toggle
+  on free text)), and the edit semantics (stable option IDs,
   text-change / delete / reorder answer handling, the vote-type flip's
   mark/note pruning, the final-option marking
   (`TestVoteFinalChoices`: the closed-poll toggle, the gates, the
@@ -205,7 +213,7 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   holds the parser-based page assertions shared by the suites:
   `parsePage` (`golang.org/x/net/html`), `hasClass` / `elemsByClass`,
   `answersTable` + `tbodyRows` + `rowTds` + `nodeText`, `totalsRows`,
-  `hotCells`, and `tableShape` (the answers table must stay rectangular
+  `hotCells`, `totalsToggle`, and `tableShape` (the answers table must stay rectangular
   — every row the same column span — the guard against stray injected
   closing tags); the totals-row assertions in `poll_test.go` and
   `vote_test.go` are structural on that tree, and `tableShape` runs on
@@ -310,14 +318,19 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   state, the submitted-rows-untouched invariant, the single-slot
   grey-out incl. the disabled-button guard, the edit-row prefill, the
   sticky-header activation (the `table-sticky` class + the measured
-  `--th-*` offset vars)), the vote answers-table behaviour (the per-type toggles, the yes vote's
+  `--th-*` offset vars), the totals toggle (the collapsed default, the
+  flip, the pre-footer frame-edge move, the per-poll pin (the open
+  write / close removal, the stored-open hydration incl. the frame
+  edge, the other-key isolation))), the vote answers-table behaviour (the per-type toggles, the yes vote's
   missing no-button, single-choice yes-exclusivity, the free-text
   note gate, the must-answer submit gate incl. the disabled-submit
   hint flash, the image lightbox (open on the thumbnail, close on the ×
   / backdrop / Esc with the focus return, the ←/→ key cycle + wrap,
   the prev/next button cycle, the controls' positioning around the
   largest image of the cycle, the arrows' hidden state on a
-  single-image vote)), and
+  single-image vote, the vote's totals toggle (collapsed + the flip,
+  the per-poll pin (the open write + the stored-open hydration)))),
+  and
   the locale display + dictionary swap (the
   cookie → browser resolution, the date-value contract per `data-*` key
   in the poll's zone, the UTC-offset annotation, the marker swaps,
@@ -380,8 +393,11 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   not bfcache-park these pages, so the spec pins the converged outcome,
   not the parking: the UI strings of a page whose locale was set on a
   later page, the re-synced dropdown, the re-formatted date titles, and
-  the answer form live after restore), and the per-client create rate
-  limit (the 21st creation in a minute 429s — the spec spawns its own
+  the answer form live after restore), `totals.spec.mjs` (the totals
+  block's flip in a real browser + the submit bar's movement, the
+  state sticking across a reload + the per-poll isolation, on a fresh
+  small poll — the seeded tables scroll internally), and the
+  per-client create rate limit (the 21st creation in a minute 429s — the spec spawns its own
   server on `:8081` with its own data dir and kills the process group
   in teardown, because the shared suite's server serves every spec from
   one IP and its 20/min create budget can't be probed). CI runs it as
@@ -455,7 +471,9 @@ token, and the per-choice totals rows per voting type (`Yes` always,
   description, hide-users, end date — embedded by `meetingForm` and
   `voteForm`), `answerPage` (the data shared by the meeting and vote
   pages — header meta, the admin links section, the answer form row,
-  the table's aria strings, the final-marks state (`FinalAction`,
+  the table's aria strings, the `TotalsKey` (the poll's user link key
+  — the table's `data-totals-key`, the per-poll totals pin's key, see
+  Gotchas → Totals rows), the final-marks state (`FinalAction`,
   `Final`, `HasFinal`, `ReopenWarnKey`) — embedded by `meetingPage`
   and `votePage` and received by the shared partials, which call its
   `T` method as `{{.T "key"}}`), `themeClass`, `absURL` (the public
@@ -767,15 +785,18 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   vote's read-only matrix both render; an image option's column header
   (`th-img`) puts the label (while it has one) above a ~64px
   `.choice-thumb` — the thumbnail button that opens the lightbox;
-  both end with the totals block
-  — a `tr.totals-gap` spacer row (per-column cells: the side edge
-  borders + its own bottom border, the grid line that sets the totals
-  block off — every horizontal line in the table is the row above's
-  border-bottom, so the totals cells carry no `border-top`, and the
-  final column's frame edges/tint run through it — the final cells'
-  `border-right` is a transparent spacer there, so the frame lines up
-  without a visible line) plus the `tr.totals-row` summary rows —
-  below the form row; the final columns
+  both end with the totals block — the `tr.totals-gap` row is the
+  block's toggle: the "Total" + chevron caption button (localized,
+  `aria-expanded`) in the name cell, per-column cells; the block starts
+  collapsed (the table's server-rendered `totals-collapsed` class +
+  `data-totals-key` — the poll's user key, the per-poll localStorage
+  pin's key) and the caption row is borderless on the page background
+  while collapsed
+  (the box reads as ending on the last content row), the divider + box
+  edges returning while it is open (per-column cells, so the final
+  frame runs through it — the final cells' `border-right` a
+  transparent spacer there) plus the `tr.totals-row` summary rows below
+  the caption; the final columns
   carry the `final` tint + the 2px accent frame on both links and the
   table ends with the borderless `final-footer-row` — the rotated
   `Final!` label below each final column in the user view, a
@@ -801,7 +822,13 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   see Gotchas → Sticky table header —, the answer-delete confirmations,
   the two-step delete-poll/vote + re-open warnings (the shared
   `wireTwoStep()` helper), the copy-box selection + copy buttons +
-  link-box sizing; loaded ahead of `poll.js`/`vote.js` and providing
+  link-box sizing, the totals toggle (the `totals-collapsed` class flip
+  + `aria-expanded`, the `pre-footer` frame edge moved between the last
+  totals row and the row above the caption, the per-poll localStorage
+  pin — `kiusan-totals-<key>` written on open, removed on close, a
+  stored-open poll hydrated open on load, both links sharing it);
+  loaded ahead of
+  `poll.js`/`vote.js` and providing
   their `t()`/`fill()` globals), `chooser.js` — the vote
   form's choice-row picker (each row an image slot + a label: the
   slot takes one image — click picks the first file only, a drop (also
@@ -890,7 +917,11 @@ N, choiceIDN)` triples — a row is present while it carries a label,
   warning boxes (`.closed` / `.ended` / the two-step warnings),
   organized as `@layer theme, base, components`, with a
   global `:focus-visible` ring, `prefers-reduced-motion` and
-  `forced-colors` support, and 44px calendar-day targets. Templates
+  `forced-colors` support, and 44px calendar-day targets. The
+  collapsible-totals states live here too (the borderless caption row,
+  the reveal animation, the collapsed box's bottom corners);
+  `static/css/totals-noscript.css` is the no-JS fallback that restores
+  the classic expanded look. Templates
   carry the a11y structure: `lang="en"`, a skip link, one `h1`
   (the wordmark) with `h2` page/card titles, a `<main id="main">`
   landmark, and the answers table wrapped in a focusable
@@ -1436,7 +1467,31 @@ together): one under `@media (prefers-color-scheme: dark)` scoped to
   in-flight state is not part of it). Visibility: always on the admin
   page; on the user page they are hidden by a single-signup meeting,
   by `Vote.HideTotals` (the vote form's hide-totals option), or by
-  hidden respondents on either page type.
+  hidden respondents on either page type. Collapsible: the block starts
+  collapsed for every view (the server-rendered `totals-collapsed` class
+  on the table); the `tr.totals-gap` row is the toggle — a "Total" +
+  chevron caption button (localized via `totals.total`, `aria-expanded`).
+  The caption's `Total` word is indented to the name column's left edge
+  (the base cell's `0.75rem` padding on the gap row's first cell —
+  aligned in both states, so it never touches the box's left edge).
+  Collapsed, the caption row is fully borderless on the page background
+  (the box reads as ending on the last content row, whose bottom corners
+  take the card radius via the `form-row`/`last-row` rules); expanded,
+  the divider + frame edges return and the rows fade in (150 ms,
+  `prefers-reduced-motion` aware). The word never moves (the rows open
+  below it), and the submit bar (below the table) moves with the state.
+  While the `final-footer-row` renders, the `pre-footer` frame edge moves
+  with the state (the last totals row while open; the form / last-answer
+  row above the caption while closed). `page.js` wires the toggle; the
+  no-JS fallback `static/css/totals-noscript.css` restores the classic
+  expanded look. The state sticks per poll as a display preference
+  (not answer data — it works while the viewer has never answered):
+  `page.js` pins the open state in localStorage under
+  `kiusan-totals-<key>`, the key the table's `data-totals-key` carries
+  (the poll's user link — so both links share one setting); opening
+  writes it, closing removes it (closed is the default, the entry's
+  absence), and a stored-open poll hydrates open on load (the server
+  always renders the collapsed fallback).
 - **Voting types & the mode checkboxes**: `Vote.VoteType` is `yes`
   (a yes-toggle only — there is no no-button, unselected is neutral),
   `yes-no` (the stored default), `yes-maybe-no`, or `freetext`. Two

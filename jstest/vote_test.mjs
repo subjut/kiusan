@@ -392,3 +392,66 @@ test("a single-image vote hides the prev/next arrows", async (t) => {
 	keydown(w, "Escape");
 	assert.ok(lb(w).hidden);
 });
+
+// The totals toggle is page.js' shared wiring — the vote table carries
+// the same collapsed default + caption button (no footer row here: the
+// frame-edge swap is a no-op without one).
+test("the vote's totals block starts collapsed and flips with the toggle", async (t) => {
+	const w = boot(`<form id="answer-form" data-type="yes-no" data-single="false" data-must="false">
+	<div class="table-breakout"><div class="table-scroll"><table class="answers-table totals-collapsed vote-table" data-totals-key="votekey123">
+	<tbody>
+	<tr class="form-row">
+	  <td><input type="text" id="name" name="name" maxlength="50" required></td>
+	  ${formCell("c1", "yes-no")}
+	  ${formCell("c2", "yes-no")}
+	</tr>
+	<tr class="totals-gap">
+	  <td><button type="button" class="totals-toggle" aria-expanded="false"><span>Total</span><span class="totals-caret" aria-hidden="true"></span></button></td>
+	  <td></td><td></td>
+	</tr>
+	<tr class="totals-row tot-g"><td>Total <span class="totals-sym">✓</span></td><td class="totals-cell">1</td><td class="totals-cell">0</td></tr>
+	</tbody>
+	</table></div></div>
+  </form>`, { scripts: ["page.js", "vote.js"] });
+	await settled(w);
+	const table = w.document.querySelector(".answers-table");
+	assert.ok(table.classList.contains("totals-collapsed"));
+	const toggle = w.document.querySelector(".totals-toggle");
+	assert.equal(toggle.getAttribute("aria-expanded"), "false");
+	click(w, toggle);
+	assert.ok(!table.classList.contains("totals-collapsed"));
+	assert.equal(toggle.getAttribute("aria-expanded"), "true");
+});
+
+// The vote's pin is the page.js wiring per poll key: opening writes
+// the localStorage entry, and a stored "1" expands the block on load.
+test("the vote's totals toggle pins per poll and hydrates on load", async (t) => {
+	const markup = `<form id="answer-form" data-type="yes-no" data-single="false" data-must="false">
+	<div class="table-breakout"><div class="table-scroll"><table class="answers-table totals-collapsed vote-table" data-totals-key="votekey123">
+	<tbody>
+	<tr class="form-row">
+	  <td><input type="text" id="name" name="name" maxlength="50" required></td>
+	  ${formCell("c1", "yes-no")}
+	  ${formCell("c2", "yes-no")}
+	</tr>
+	<tr class="totals-gap">
+	  <td><button type="button" class="totals-toggle" aria-expanded="false"><span>Total</span><span class="totals-caret" aria-hidden="true"></span></button></td>
+	  <td></td><td></td>
+	</tr>
+	<tr class="totals-row tot-g"><td>Total <span class="totals-sym">Y</span></td><td class="totals-cell">1</td><td class="totals-cell">0</td></tr>
+	</tbody>
+	</table></div></div>
+  </form>`;
+	let w = boot(markup, { scripts: ["page.js", "vote.js"] });
+	await settled(w);
+	click(w, w.document.querySelector(".totals-toggle"));
+	assert.equal(w.localStorage.getItem("kiusan-totals-votekey123"), "1");
+
+	w = boot(markup, {
+		head: '<script>localStorage.setItem("kiusan-totals-votekey123", "1");</script>',
+		scripts: ["page.js", "vote.js"],
+	});
+	await settled(w);
+	assert.ok(!w.document.querySelector(".answers-table").classList.contains("totals-collapsed"));
+	assert.equal(w.document.querySelector(".totals-toggle").getAttribute("aria-expanded"), "true");
+});

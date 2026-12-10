@@ -291,6 +291,7 @@ func voteHandler(c fiber.Ctx) error {
 				IsAdmin:     isAdmin,
 				UserLink:    absURL(c, "/vote/"+v.Key),
 				AdminLink:   absURL(c, "/vote/"+v.AdminKey),
+				TotalsKey:   v.Key,
 				EditLink:    "/vote-form/edit/" + v.AdminKey,
 				// The lifecycle forms post through the admin link (a
 				// capability URL) — they only render in the admin view.

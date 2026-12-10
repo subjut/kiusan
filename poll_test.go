@@ -310,6 +310,14 @@ func runPollSuite(t *testing.T) {
 	if !hasClass(mtrYes, "totals-row") || !hasClass(mtrYM, "totals-row") {
 		t.Fatalf("the totals rows must be the table's last rows")
 	}
+	// The totals block is collapsible and starts collapsed: the table's
+	// totals-collapsed class + the gap row's "Total" + chevron toggle
+	// (aria-expanded=false initially).
+	if btn, collapsed := totalsToggle(pMut); btn == nil || !collapsed {
+		t.Fatalf("totals toggle: the block must render collapsed by default (btn=%v collapsed=%v)", btn, collapsed)
+	}
+	contains(bMut, `class="totals-toggle" aria-expanded="false"`)
+	contains(bMut, `class="totals-caret" aria-hidden="true"`)
 	// The label cell: a localized "Total" prefix + the mark's symbol in
 	// its mark color, a title tooltip naming the mark (incl. the
 	// combined row's two glyphs).

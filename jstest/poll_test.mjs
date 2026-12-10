@@ -155,3 +155,112 @@ test("an edited row is prefilled and editable", async (t) => {
 	assert.equal(c.getAttribute("data-status"), "y");
 	assert.equal(c.querySelector("input").value, "y");
 });
+
+// ---- the totals toggle (page.js, shared with the vote page) ----
+
+// Mirrors the template's collapsed default: the table's totals-collapsed
+// class, the gap row's "Total" + chevron caption, the totals rows in the
+// DOM (out of the flow while collapsed), the borderless
+// final-footer-row, and the pre-footer class on the form row (the
+// frame's bottom edge while the block is closed).
+function totalsFixture() {
+	return `<form id="answer-form" data-single="false">
+	<div class="table-breakout"><div class="table-scroll"><table class="answers-table totals-collapsed" data-totals-key="pollkey123">
+	<thead>
+	<tr><th rowspan="2">Name</th><th>11/01</th><th>11/02</th></tr>
+	<tr><th>10:00</th><th>10:00</th></tr>
+	</thead>
+	<tbody>
+	<tr><td>alice</td><td class="cell st-g">Y</td><td class="cell">N</td></tr>
+	<tr class="form-row pre-footer">
+	  <td><input type="text" id="name" name="name" maxlength="50" required></td>
+	  <td class="cell form-cell" data-slot="${S1}" data-status="">
+	    <input type="hidden" name="a${S1}" value="">
+	    <div class="mark-stack"><button type="button" class="mark mark-g" aria-pressed="false">Y</button></div>
+	  </td>
+	  <td class="cell form-cell" data-slot="${S2}" data-status="">
+	    <input type="hidden" name="a${S2}" value="">
+	    <div class="mark-stack"><button type="button" class="mark mark-g" aria-pressed="false">Y</button></div>
+	  </td>
+	</tr>
+	<tr class="totals-gap">
+	  <td><button type="button" class="totals-toggle" aria-expanded="false"><span>Total</span><span class="totals-caret" aria-hidden="true"></span></button></td>
+	  <td></td><td></td>
+	</tr>
+	<tr class="totals-row tot-g"><td>Total <span class="totals-sym">Y</span></td><td class="totals-cell">1</td><td class="totals-cell">0</td></tr>
+	<tr class="totals-row tot-g"><td>Total <span class="totals-sym">Y (Y)</span></td><td class="totals-cell">1</td><td class="totals-cell">1</td></tr>
+	<tr class="final-footer-row"><td class="final-footer-name"></td><td class="final-footer-cell"></td><td class="final-footer-cell"></td></tr>
+	</tbody>
+	</table></div></div>
+  </form>`;
+}
+
+test("the totals block starts collapsed with the caption toggle", async (t) => {
+	const w = boot(totalsFixture(), { scripts: ["page.js", "poll.js"] });
+	await settled(w);
+	const table = w.document.querySelector(".answers-table");
+	assert.ok(table.classList.contains("totals-collapsed"));
+	const toggle = w.document.querySelector(".totals-toggle");
+	assert.equal(toggle.getAttribute("aria-expanded"), "false");
+	// the frame's bottom edge sits on the row above the gap (the form
+	// row), not on any totals row
+	assert.ok(w.document.querySelector("tr.form-row").classList.contains("pre-footer"));
+	const rows = [...w.document.querySelectorAll("tr.totals-row")];
+	assert.ok(rows.length === 2 && rows.every((r) => !r.classList.contains("pre-footer")));
+});
+
+test("the toggle flips the block open and closed, moving the frame edge", async (t) => {
+	const w = boot(totalsFixture(), { scripts: ["page.js", "poll.js"] });
+	await settled(w);
+	const table = w.document.querySelector(".answers-table");
+	const toggle = w.document.querySelector(".totals-toggle");
+	const formRow = w.document.querySelector("tr.form-row");
+	const lastTotals = w.document.querySelectorAll("tr.totals-row")[1];
+
+	click(w, toggle);
+	assert.ok(!table.classList.contains("totals-collapsed"));
+	assert.equal(toggle.getAttribute("aria-expanded"), "true");
+	// the frame's bottom edge moves to the last totals row
+	assert.ok(!formRow.classList.contains("pre-footer"));
+	assert.ok(lastTotals.classList.contains("pre-footer"));
+
+	click(w, toggle);
+	assert.ok(table.classList.contains("totals-collapsed"));
+	assert.equal(toggle.getAttribute("aria-expanded"), "false");
+	assert.ok(formRow.classList.contains("pre-footer"));
+	assert.ok(!lastTotals.classList.contains("pre-footer"));
+});
+
+// The pin is a display preference per poll (the localStorage entry
+// keyed on the table's data-totals-key): opening writes it, closing
+// removes it, and a stored "1" expands the block right on load — a
+// pin for another poll's key never touches this table.
+test("the totals toggle's state pins per poll and hydrates on load", async (t) => {
+	let w = boot(totalsFixture(), {
+		head: '<script>localStorage.setItem("kiusan-totals-otherpoll", "1");</script>',
+		scripts: ["page.js", "poll.js"],
+	});
+	await settled(w);
+	assert.ok(w.document.querySelector(".answers-table").classList.contains("totals-collapsed"));
+
+	w = boot(totalsFixture(), { scripts: ["page.js", "poll.js"] });
+	await settled(w);
+	const toggle = w.document.querySelector(".totals-toggle");
+	assert.equal(w.localStorage.getItem("kiusan-totals-pollkey123"), null);
+	click(w, toggle);
+	assert.equal(w.localStorage.getItem("kiusan-totals-pollkey123"), "1");
+	click(w, toggle);
+	assert.equal(w.localStorage.getItem("kiusan-totals-pollkey123"), null);
+
+	w = boot(totalsFixture(), {
+		head: '<script>localStorage.setItem("kiusan-totals-pollkey123", "1");</script>',
+		scripts: ["page.js", "poll.js"],
+	});
+	await settled(w);
+	assert.ok(!w.document.querySelector(".answers-table").classList.contains("totals-collapsed"));
+	assert.equal(w.document.querySelector(".totals-toggle").getAttribute("aria-expanded"), "true");
+	// the frame's bottom edge hydrates with the state: on the last
+	// totals row, off the form row
+	assert.ok(!w.document.querySelector("tr.form-row").classList.contains("pre-footer"));
+	assert.ok(w.document.querySelectorAll("tr.totals-row")[1].classList.contains("pre-footer"));
+});

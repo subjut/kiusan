@@ -71,6 +71,53 @@ if (breakout && table) {
 	}
 }
 
+// The totals block starts collapsed (the server-rendered
+// totals-collapsed class on the table); the "Total" + chevron caption
+// button in the totals-gap row flips it. The word stays where it is —
+// only the block below it opens up and the submit bar (below the
+// table) moves with it. While the table ends with the borderless
+// final-footer-row, the frame's bottom edge (the pre-footer class)
+// moves with the state: on the last totals row while open, on the row
+// above the gap (the form row, or the last answer row) while closed.
+// The state is a display pin per poll — the localStorage entry keyed
+// on the table's data-totals-key (the poll's user link, so both links
+// share one setting; it sticks for a viewer who never answers). Only
+// the open state is stored: while closed is the default, "1" stays and
+// removing the entry returns to it; on load a stored-open poll expands
+// right away.
+if (table) {
+	var totalsToggle = table.querySelector("tr.totals-gap .totals-toggle");
+	var totalsKey = table.getAttribute("data-totals-key");
+	if (totalsToggle && totalsKey) {
+		var totalsPin = "kiusan-totals-" + totalsKey;
+		var setTotals = function (collapsed) {
+			table.classList.toggle("totals-collapsed", collapsed);
+			totalsToggle.setAttribute("aria-expanded", String(!collapsed));
+			if (!table.querySelector("tr.final-footer-row")) return;
+			var gapRow = totalsToggle.closest("tr");
+			var above = gapRow.previousElementSibling;
+			var rows = table.querySelectorAll("tr.totals-row");
+			var last = rows[rows.length - 1];
+			if (collapsed) {
+				last.classList.remove("pre-footer");
+				above.classList.add("pre-footer");
+			} else {
+				above.classList.remove("pre-footer");
+				last.classList.add("pre-footer");
+			}
+		};
+		totalsToggle.addEventListener("click", function () {
+			var collapsed = table.classList.contains("totals-collapsed");
+			setTotals(!collapsed);
+			if (collapsed) localStorage.setItem(totalsPin, "1");
+			else localStorage.removeItem(totalsPin);
+		});
+		if (localStorage.getItem(totalsPin) === "1") {
+			setTotals(false);
+		}
+	}
+}
+
 // Deleting an answer is destructive: confirm on click, then fill and
 // submit the page's hidden delete form.
 var delForm = document.getElementById("del-form");

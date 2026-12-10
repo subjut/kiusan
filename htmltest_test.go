@@ -138,6 +138,19 @@ func totalsRows(root *html.Node) []*html.Node {
 	return out
 }
 
+// totalsToggle reports the totals' toggle contract: the "Total" + chevron
+// caption button in the gap row (nil while the view renders no totals at
+// all) and the table's initial state — the block renders collapsed
+// (totals-collapsed) by default for every view that carries totals.
+func totalsToggle(root *html.Node) (*html.Node, bool) {
+	for _, tbl := range elemsByClass(root, "answers-table") {
+		if btns := elemsByClass(tbl, "totals-toggle"); len(btns) > 0 {
+			return btns[0], hasClass(tbl, "totals-collapsed")
+		}
+	}
+	return nil, false
+}
+
 // rowTds returns a row's direct <td> cells in document order.
 func rowTds(tr *html.Node) []*html.Node {
 	var out []*html.Node

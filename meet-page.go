@@ -388,6 +388,7 @@ func meetingHandler(c fiber.Ctx) error {
 				IsAdmin:     isAdmin,
 				UserLink:    absURL(c, "/meet/"+m.Key),
 				AdminLink:   absURL(c, "/meet/"+m.AdminKey),
+				TotalsKey:   m.Key,
 				EditLink:    "/meet-form/edit/" + m.AdminKey,
 				// The lifecycle forms post through the admin link (a
 				// capability URL) — they only render in the admin view.

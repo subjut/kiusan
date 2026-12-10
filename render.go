@@ -90,13 +90,17 @@ type answerPage struct {
 	DeletesKey string
 	// ClosedAt/ClosedAtKey: the closure moment (a datetime) shown on the
 	// closed notice; empty while the poll never was closed.
-	ClosedAt         string
-	ClosedAtKey      string
-	Ended            bool
-	Closed           bool
-	IsAdmin          bool
-	UserLink         string
-	AdminLink        string
+	ClosedAt    string
+	ClosedAtKey string
+	Ended       bool
+	Closed      bool
+	IsAdmin     bool
+	UserLink    string
+	AdminLink   string
+	// TotalsKey: the poll's user link key, on the answers table's
+	// data-totals-key attribute — the localStorage pin's key, shared
+	// by both links (see Gotchas → Totals rows).
+	TotalsKey        string
 	EditLink         string
 	CloseAction      string
 	ReopenAction     string

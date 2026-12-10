@@ -1,0 +1,34 @@
+/* The no-JS fallback for the collapsible totals block. The server
+   renders the table collapsed (the totals-collapsed class), so a
+   scriptless browser gets the classic look back: the totals rows
+   shown, the divider line + the box's side edges in place, the
+   chevron hidden (nothing would react to it).
+
+   A separate linked file rather than an inline <noscript><style>:
+   the CSP allows style-src 'self', an inline style element would be
+   blocked. The link sits in the page body, after style.css, so at
+   equal specificity its overrides win. */
+
+.answers-table.totals-collapsed tr.totals-row {
+	display: table-row;
+}
+
+.answers-table.totals-collapsed .totals-caret {
+	display: none;
+}
+
+.answers-table.totals-collapsed tr.totals-gap td {
+	border-bottom: 1px solid var(--border);
+}
+
+.answers-table.totals-collapsed tr.totals-gap td:first-child {
+	border-left: 1px solid var(--border);
+}
+
+.answers-table.totals-collapsed tr.totals-gap td:last-child {
+	border-right: 1px solid var(--border);
+}
+
+.answers-table.totals-collapsed tr.totals-gap td.final:not(:last-child) {
+	border-right: 1px solid transparent;
+}
